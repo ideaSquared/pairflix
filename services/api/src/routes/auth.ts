@@ -11,6 +11,7 @@ import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { auditInfo } from '../lib/audit';
+import { invalidateRecoveryTokens } from '../lib/authTokens';
 import {
 	hashPassword,
 	hashToken,
@@ -674,6 +675,7 @@ authRoutes.post(
 					status: users.status,
 					totpEnabled: users.totpEnabled,
 				}),
+			invalidateRecoveryTokens(db, claimed.userId),
 		]);
 		const updated = updatedRows[0];
 		if (!updated)

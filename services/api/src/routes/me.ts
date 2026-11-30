@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { auditInfo } from '../lib/audit';
+import { invalidateRecoveryTokens } from '../lib/authTokens';
 import {
 	buildOtpAuthUrl,
 	generateBackupCodes,
@@ -322,13 +323,16 @@ meRoutes.post('/password', async c => {
 		return c.json({ error: 'Current password is incorrect' }, 401);
 	}
 
-	await db
-		.update(users)
-		.set({
-			passwordHash: await hashPassword(parsed.data.newPassword),
-			updatedAt: new Date(),
-		})
-		.where(eq(users.id, userId));
+	await db.batch([
+		db
+			.update(users)
+			.set({
+				passwordHash: await hashPassword(parsed.data.newPassword),
+				updatedAt: new Date(),
+			})
+			.where(eq(users.id, userId)),
+		invalidateRecoveryTokens(db, userId),
+	]);
 
 	const currentSessionId = getCookie(c, 'session');
 	if (currentSessionId) {
