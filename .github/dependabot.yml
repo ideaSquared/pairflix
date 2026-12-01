@@ -1,12 +1,11 @@
-# Dependabot keeps every dependency on its latest stable release. Minor and patch updates are grouped
-# into one weekly PR per ecosystem; majors are left ungrouped, so each one gets its own PR to review.
-# `cooldown` waits 3 days before proposing a new version; security updates skip it.
+# Only security updates: open-pull-requests-limit 0 disables version updates; routine bumps are done by hand.
 version: 2
 updates:
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:
       interval: 'weekly'
+    open-pull-requests-limit: 0
     commit-message:
       prefix: 'chore(deps)'
     cooldown:
@@ -18,6 +17,7 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
+    open-pull-requests-limit: 0
     commit-message:
       prefix: 'chore(deps)'
     cooldown:
