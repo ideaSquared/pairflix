@@ -1,6 +1,12 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["**/.env.*local", ".prettierrc.json", ".editorconfig"],
+  "globalDependencies": [
+    "**/.env.*local",
+    ".prettierrc.json",
+    ".editorconfig",
+    ".oxlintrc.json",
+    "tsconfig.base.json"
+  ],
   "globalEnv": ["NODE_ENV", "CI"],
   "tasks": {
     "build": {
@@ -14,17 +20,24 @@
       "dependsOn": [],
       "env": ["NODE_ENV", "VITE_*"]
     },
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
     "test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "src/**/*.tsx",
         "src/**/*.ts",
         "package.json",
+        "vite.config.*",
+        "vitest.config.*",
+        "wrangler.jsonc",
+        "setupTests.*",
         "$TURBO_ROOT$/tsconfig.base.json"
       ]
     },
     "test:coverage": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^transit"],
       "outputs": ["coverage/**"]
     },
     "test:watch": {
