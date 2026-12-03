@@ -99,9 +99,7 @@ const ResetPasswordPage: React.FC = () => {
               <SuccessText gutterBottom>{success} Redirecting...</SuccessText>
             )}
 
-            <p style={{ marginBottom: '1.5rem', color: '#666' }}>
-              Enter your new password below.
-            </p>
+            <p className={styles.intro}>Enter your new password below.</p>
 
             <InputGroup $isFullWidth>
               <Input

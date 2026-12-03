@@ -87,3 +87,37 @@ test('updates the theme preference', async ({ page }) => {
   const req = mock.requests.find(r => r.pathname === '/api/me/preferences');
   expect(req?.body).toMatchObject({ preferences: { theme: 'light' } });
 });
+
+test('shows a focus ring on the email notifications switch', async ({
+  page,
+}) => {
+  const mock = seedAuthedSession();
+  await mock.install(page);
+
+  await page.goto('/profile');
+  await page.getByRole('combobox', { name: 'Theme' }).focus();
+  await page.keyboard.press('Tab');
+
+  const toggle = page.getByRole('checkbox', { name: 'Email notifications' });
+  await expect(toggle).toBeFocused();
+  const outlineStyle = await toggle.evaluate(
+    input => getComputedStyle(input.nextElementSibling ?? input).outlineStyle
+  );
+  expect(outlineStyle).toBe('solid');
+});
+
+test('wraps a long email inside the page at a 320px viewport', async ({
+  page,
+}) => {
+  const email =
+    'averylongmailboxnamewithnobreaks@averylongexampledomain.example';
+  const mock = seedAuthedSession({ user: { email } });
+  await mock.install(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+
+  await page.goto('/profile');
+
+  const box = await page.getByText(email).boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+});
