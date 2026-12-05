@@ -495,6 +495,53 @@ describe('POST /api/auth/forgot-password and /resend-verification', () => {
 });
 
 describe('POST /api/auth/reset-password', () => {
+	it('retires an outstanding email-change link', async () => {
+		const email = uniqueEmail();
+		const { userId, cookies } = await createLoggedInUser(email);
+		const requested = await postJson(
+			'/api/me/email',
+			{ email: uniqueEmail(), password: 'Str0ngPass123' },
+			cookies
+		);
+		expect(requested.status).toBe(200);
+		const changeToken = await getLatestAuthToken(userId, 'change_email');
+
+		const resetToken = await forgotPasswordAndCaptureToken(email);
+		const reset = await postJson('/api/auth/reset-password', {
+			token: resetToken,
+			password: 'NewStr0ngPass456',
+		});
+		expect(reset.status).toBe(200);
+
+		const confirmed = await postJson('/api/auth/verify-email', {
+			token: changeToken,
+		});
+		expect(confirmed.status).toBe(400);
+		const login = await loginUser(email, 'NewStr0ngPass456');
+		expect(login.status).toBe(200);
+	});
+
+	it('rejects a reset link issued before the password was changed', async () => {
+		const email = uniqueEmail();
+		const { cookies } = await createLoggedInUser(email);
+		const token = await forgotPasswordAndCaptureToken(email);
+
+		const changed = await postJson(
+			'/api/me/password',
+			{ currentPassword: 'Str0ngPass123', newPassword: 'NewStr0ngPass456' },
+			cookies
+		);
+		expect(changed.status).toBe(204);
+
+		const reset = await postJson('/api/auth/reset-password', {
+			token,
+			password: 'OtherStr0ngPass789',
+		});
+		expect(reset.status).toBe(400);
+		const login = await loginUser(email, 'NewStr0ngPass456');
+		expect(login.status).toBe(200);
+	});
+
 	it('rejects a cookie-less reset without a CSRF token and starts no session (login CSRF)', async () => {
 		const email = uniqueEmail();
 		await registerAndVerify(email, 'Str0ngPass123');
