@@ -19,3 +19,8 @@ export const backToLoginLink = style({
   marginTop: '1rem',
   color: vars.colors.text.secondary,
 });
+
+export const intro = style({
+  marginBottom: vars.spacing.lg,
+  color: vars.colors.text.secondary,
+});

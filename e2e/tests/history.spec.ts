@@ -54,7 +54,7 @@ test('rates an entry with a thumbs-up', async ({ page }) => {
   await mock.install(page);
 
   await page.goto('/history');
-  await page.getByRole('button', { name: 'We enjoyed it' }).click();
+  await page.getByRole('button', { name: 'Yes, we enjoyed it' }).click();
 
   await expect
     .poll(() =>
@@ -93,4 +93,31 @@ test('shows the no-household state when the user has none', async ({
   await page.goto('/history');
 
   await expect(page.getByText(/not in a household yet/i)).toBeVisible();
+});
+
+test('keeps the rating buttons clear of the title and watched date', async ({
+  page,
+}) => {
+  const mock = seedAuthedSession();
+  mock.on('GET', '/api/households/:id/history', ({ route }) =>
+    json(route, 200, historyPage([entry()]))
+  );
+  await mock.install(page);
+
+  await page.goto('/history');
+
+  const title = await page
+    .getByRole('heading', { name: 'Inception (2010)' })
+    .boundingBox();
+  const watched = await page.getByText(/^Watched /).boundingBox();
+  const rate = await page
+    .getByRole('button', { name: 'Yes, we enjoyed it' })
+    .boundingBox();
+
+  expect(title && watched && rate).toBeTruthy();
+  const textRight = Math.max(
+    (title?.x ?? 0) + (title?.width ?? 0),
+    (watched?.x ?? 0) + (watched?.width ?? 0)
+  );
+  expect(rate?.x ?? 0).toBeGreaterThanOrEqual(textRight);
 });

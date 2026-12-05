@@ -113,8 +113,8 @@ describe('HistoryPage', () => {
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();
   });
 
-  it('renders a history entry with title, year and watched date', () => {
-    const entry = makeEntry();
+  it('renders a history entry with title, year and a UK-format watched date', () => {
+    const entry = makeEntry({ watchedAt: '2026-05-01T12:00:00.000Z' });
     mockUseHistory.mockReturnValue({
       data: historyResponse([entry]),
       isLoading: false,
@@ -124,8 +124,7 @@ describe('HistoryPage', () => {
     render(<HistoryPage />);
 
     expect(screen.getByText('Test Movie (2026)')).toBeInTheDocument();
-    const watched = new Date(entry.watchedAt).toLocaleDateString();
-    expect(screen.getByText(`Watched ${watched}`)).toBeInTheDocument();
+    expect(screen.getByText('Watched 01/05/2026')).toBeInTheDocument();
   });
 
   it('records a thumbs-up and thumbs-down with the correct enjoyed value', async () => {
@@ -139,14 +138,16 @@ describe('HistoryPage', () => {
     const user = userEvent.setup();
     render(<HistoryPage />);
 
-    await user.click(screen.getByRole('button', { name: 'We enjoyed it' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Yes, we enjoyed it' })
+    );
     expect(mockMutate).toHaveBeenCalledWith({
       watchedId: 'w-42',
       enjoyed: true,
     });
 
     await user.click(
-      screen.getByRole('button', { name: "We didn't enjoy it" })
+      screen.getByRole('button', { name: "No, we didn't enjoy it" })
     );
     expect(mockMutate).toHaveBeenCalledWith({
       watchedId: 'w-42',
@@ -164,10 +165,10 @@ describe('HistoryPage', () => {
     render(<HistoryPage />);
 
     expect(
-      screen.getByRole('button', { name: 'We enjoyed it' }).className
+      screen.getByRole('button', { name: 'Yes, we enjoyed it' }).className
     ).toMatch(/variant_success/);
     expect(
-      screen.getByRole('button', { name: "We didn't enjoy it" }).className
+      screen.getByRole('button', { name: "No, we didn't enjoy it" }).className
     ).toMatch(/variant_outline/);
   });
 
@@ -181,11 +182,31 @@ describe('HistoryPage', () => {
     render(<HistoryPage />);
 
     expect(
-      screen.getByRole('button', { name: "We didn't enjoy it" }).className
+      screen.getByRole('button', { name: "No, we didn't enjoy it" }).className
     ).toMatch(/variant_danger/);
     expect(
-      screen.getByRole('button', { name: 'We enjoyed it' }).className
+      screen.getByRole('button', { name: 'Yes, we enjoyed it' }).className
     ).toMatch(/variant_outline/);
+  });
+
+  it('exposes the current rating as the pressed button', () => {
+    mockUseHistory.mockReturnValue({
+      data: historyResponse([makeEntry({ enjoyed: true })]),
+      isLoading: false,
+      error: null,
+    });
+
+    render(<HistoryPage />);
+
+    expect(
+      screen.getByRole('button', { name: 'Yes, we enjoyed it', pressed: true })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: "No, we didn't enjoy it",
+        pressed: false,
+      })
+    ).toBeInTheDocument();
   });
 
   it('disables both rating buttons while a rating is saving', () => {
@@ -203,10 +224,10 @@ describe('HistoryPage', () => {
     render(<HistoryPage />);
 
     expect(
-      screen.getByRole('button', { name: 'We enjoyed it' })
+      screen.getByRole('button', { name: 'Yes, we enjoyed it' })
     ).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: "We didn't enjoy it" })
+      screen.getByRole('button', { name: "No, we didn't enjoy it" })
     ).toBeDisabled();
   });
 
