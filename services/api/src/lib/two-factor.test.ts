@@ -20,6 +20,7 @@ const baseUser = (overrides: Partial<UserRow> = {}): UserRow => ({
 	totpSecret: null,
 	totpEnabled: true,
 	totpBackupCodes: null,
+	passwordResetRequired: false,
 	preferences: {
 		theme: 'dark',
 		viewStyle: 'grid',
