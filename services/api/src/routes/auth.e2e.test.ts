@@ -357,9 +357,9 @@ describe('POST /api/auth/login', () => {
 
 		const result = await loginUser(email, 'Str0ngPass123');
 		expect(result.status).toBe(403);
-		expect(result.body.error).toBe(
-			'You must reset your password before logging in'
-		);
+		expect(result.body).toMatchObject({
+			error: 'You must reset your password before logging in',
+		});
 	});
 
 	it('rejects a pending account with a wrong password the same generic way as any other account', async () => {

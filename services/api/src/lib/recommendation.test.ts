@@ -24,7 +24,7 @@ type StubMovie = {
 /** Every movie shares genre/runtime/release-year so `scoreCandidate` ranks them purely by
  * `voteAverage` (its tie-break once genre/mood/era all score identically) -- rank N in the request
  * is exactly index N-1 of `movies`, which is what the widening-cap tests below depend on. */
-const stubFetch = (movies: StubMovie[]): ReturnType<typeof vi.fn> =>
+const stubFetch = (movies: StubMovie[]): typeof fetch =>
 	vi.fn(async (input: RequestInfo | URL) => {
 		const url =
 			typeof input === 'string'
