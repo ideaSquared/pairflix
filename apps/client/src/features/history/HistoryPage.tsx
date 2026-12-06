@@ -42,7 +42,7 @@ const formatWatchedAt = (iso: string): string => {
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return date.toLocaleDateString();
+  return date.toLocaleDateString('en-GB');
 };
 
 const HistoryPage: React.FC = () => {
@@ -148,7 +148,8 @@ const HistoryPage: React.FC = () => {
                           })
                         }
                         disabled={setEnjoyed.isPending}
-                        aria-label="We enjoyed it"
+                        aria-label="Yes, we enjoyed it"
+                        aria-pressed={entry.enjoyed === true}
                         leftIcon={<HiHandThumbUp />}
                       >
                         Yes
@@ -163,7 +164,8 @@ const HistoryPage: React.FC = () => {
                           })
                         }
                         disabled={setEnjoyed.isPending}
-                        aria-label="We didn't enjoy it"
+                        aria-label="No, we didn't enjoy it"
+                        aria-pressed={entry.enjoyed === false}
                         leftIcon={<HiHandThumbDown />}
                       >
                         No

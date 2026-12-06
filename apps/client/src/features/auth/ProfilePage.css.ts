@@ -22,6 +22,8 @@ export const label = style({
 export const value = style({
   color: vars.colors.text.primary,
   fontSize: vars.typography.fontSize.md,
+  minWidth: 0,
+  overflowWrap: 'anywhere',
 });
 
 export const styledForm = style({
@@ -116,6 +118,11 @@ globalStyle(`${switchLabel} input:checked + span`, {
 globalStyle(`${switchLabel} input:checked + span:before`, {
   background: vars.colors.text.primary,
   transform: 'translateX(26px)',
+});
+
+globalStyle(`${switchLabel} input:focus-visible + span`, {
+  outline: `2px solid ${vars.colors.primary}`,
+  outlineOffset: '2px',
 });
 
 globalStyle(`${switchLabel}:hover span:before`, {

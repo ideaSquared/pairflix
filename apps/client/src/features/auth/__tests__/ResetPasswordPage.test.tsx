@@ -146,6 +146,14 @@ describe('ResetPasswordPage', () => {
     clear.mockRestore();
   });
 
+  it('leaves the intro copy colour to the theme', () => {
+    render(<ResetPasswordPage />);
+
+    expect(
+      screen.getByText('Enter your new password below.')
+    ).not.toHaveAttribute('style');
+  });
+
   it('has no accessibility violations (axe), with or without a token', async () => {
     const { baseElement, unmount } = render(<ResetPasswordPage />);
     await expectNoAxeViolations(baseElement);

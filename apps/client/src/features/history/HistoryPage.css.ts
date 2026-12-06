@@ -17,6 +17,7 @@ export const historyList = style({
 export const historyRow = style({
   display: 'grid',
   gridTemplateColumns: '80px 1fr auto',
+  gridTemplateAreas: "'poster meta actions'",
   gap: vars.spacing.md,
   alignItems: 'center',
   '@media': {

@@ -52,7 +52,7 @@ const ForgotPasswordPage: React.FC = () => {
             {error && <ErrorText gutterBottom>{error}</ErrorText>}
             {success && <SuccessText gutterBottom>{success}</SuccessText>}
 
-            <p style={{ marginBottom: '1.5rem', color: '#666' }}>
+            <p className={styles.intro}>
               Enter your email address and we&apos;ll send you a link to reset
               your password.
             </p>

@@ -81,6 +81,14 @@ describe('ForgotPasswordPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('leaves the intro copy colour to the theme', () => {
+    render(<ForgotPasswordPage />);
+
+    expect(screen.getByText(/Enter your email address/)).not.toHaveAttribute(
+      'style'
+    );
+  });
+
   it('has no accessibility violations (axe)', async () => {
     const { baseElement } = render(<ForgotPasswordPage />);
 
