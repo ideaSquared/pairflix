@@ -394,6 +394,32 @@ describe('profile updates', () => {
 		expect(reloginNewPassword.status).toBe(200);
 	});
 
+	it('password change retires an outstanding email-change link', async () => {
+		const email = uniqueEmail();
+		const { userId, cookies } = await createLoggedInUser(email);
+		const requested = await postJson(
+			'/api/me/email',
+			{ email: uniqueEmail(), password: PASSWORD },
+			cookies
+		);
+		expect(requested.status).toBe(200);
+		const token = await getLatestAuthToken(userId, 'change_email');
+
+		const changed = await postJson(
+			'/api/me/password',
+			{ currentPassword: PASSWORD, newPassword: 'NewStr0ngPass1' },
+			cookies
+		);
+		expect(changed.status).toBe(204);
+
+		const confirmed = await postJson('/api/auth/verify-email', { token }, {});
+		expect(confirmed.status).toBe(400);
+		const me = await callApp<{ data: { email: string } }>('/api/auth/me', {
+			cookies,
+		});
+		expect(me.body.data.email).toBe(email);
+	});
+
 	it('preferences update merges rather than replaces', async () => {
 		const { cookies } = await createLoggedInUser(uniqueEmail());
 
