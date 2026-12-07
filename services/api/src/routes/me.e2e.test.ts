@@ -239,6 +239,39 @@ describe('IP rate limiting on 2FA verify/disable', () => {
 	});
 });
 
+describe('IP rate limiting on current-password checks', () => {
+	it('rate-limits /me/password by IP', async () => {
+		const ip = uniqueIp();
+		const { cookies } = await createLoggedInUser(uniqueEmail());
+		const body = {
+			currentPassword: 'WrongPassword1',
+			newPassword: 'N3wStr0ngPass',
+		};
+
+		for (let i = 0; i < 5; i++) {
+			const attempt = await postJson('/api/me/password', body, cookies, { ip });
+			expect(attempt.status).toBe(401);
+		}
+
+		const sixth = await postJson('/api/me/password', body, cookies, { ip });
+		expect(sixth.status).toBe(429);
+	});
+
+	it('rate-limits /me/email by IP', async () => {
+		const ip = uniqueIp();
+		const { cookies } = await createLoggedInUser(uniqueEmail());
+		const body = { email: uniqueEmail(), password: 'WrongPassword1' };
+
+		for (let i = 0; i < 5; i++) {
+			const attempt = await postJson('/api/me/email', body, cookies, { ip });
+			expect(attempt.status).toBe(401);
+		}
+
+		const sixth = await postJson('/api/me/email', body, cookies, { ip });
+		expect(sixth.status).toBe(429);
+	});
+});
+
 describe('profile updates', () => {
 	it('changes username, then rejects one already taken', async () => {
 		const { cookies } = await createLoggedInUser(uniqueEmail());

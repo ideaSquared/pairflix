@@ -37,9 +37,9 @@ import type { AppEnv } from '../types';
 import { log } from '../lib/log';
 
 const VERIFY_EMAIL_TTL_MS = 24 * 60 * 60 * 1000;
-/** Same per-IP budget `routes/auth.ts` uses for its unauthenticated routes -- a 6-digit TOTP code
- * (or a backup code) has no other attempt counter, so a caller could otherwise brute-force it
- * despite being authenticated. */
+/** Same per-IP budget `routes/auth.ts` uses for its unauthenticated routes. Applied to every
+ * route here that checks a TOTP code or the current password: neither has another attempt
+ * counter on these routes. */
 const IP_RATE_LIMIT = 5;
 const IP_RATE_WINDOW_MINUTES = 15;
 
@@ -250,7 +250,13 @@ meRoutes.patch('/username', async c => {
  * `POST /api/auth/verify-email`). Mirrors how registration itself requires verification before
  * the address is trusted.
  */
-meRoutes.post('/email', async c => {
+const emailChangeRateLimit = ipRateLimit({
+	routeName: 'me-email',
+	limit: IP_RATE_LIMIT,
+	windowMinutes: IP_RATE_WINDOW_MINUTES,
+});
+
+meRoutes.post('/email', emailChangeRateLimit, async c => {
 	const userId = c.get('userId') as string;
 	const parsed = UpdateEmailRequestSchema.safeParse(
 		await c.req.json().catch(() => null)
@@ -301,7 +307,13 @@ meRoutes.post('/email', async c => {
 	return c.json({ data: { pending: true } });
 });
 
-meRoutes.post('/password', async c => {
+const passwordChangeRateLimit = ipRateLimit({
+	routeName: 'me-password',
+	limit: IP_RATE_LIMIT,
+	windowMinutes: IP_RATE_WINDOW_MINUTES,
+});
+
+meRoutes.post('/password', passwordChangeRateLimit, async c => {
 	const userId = c.get('userId') as string;
 	const parsed = UpdatePasswordRequestSchema.safeParse(
 		await c.req.json().catch(() => null)
