@@ -52,6 +52,9 @@ debugging anything else on a fresh deploy.
 
 Every Worker env var/secret read via `env.X` (`services/api/src`) must exist in
 `services/api/.dev.vars.example` and in `wrangler.jsonc`'s `vars`; every `VITE_*` var read via
-`import.meta.env` in `apps/*/src` must exist in that app's `.env.example`. CI runs
-`wrangler types --check` to catch `wrangler.jsonc` drifting from its generated bindings -- keep
-`worker-configuration.d.ts` current (`pnpm --filter @pairflix/api cf-typegen`) when you change vars.
+`import.meta.env` in `apps/*/src` must exist in that app's `.env.example`. `services/api/src/types.ts`
+derives `Bindings` from the `Env` that `wrangler types` generates from `wrangler.jsonc` plus the secret
+names in `.dev.vars.example`, so a binding missing from either fails type-check. CI runs
+`pnpm --filter @pairflix/api cf-typegen --check` to catch either file drifting from
+`worker-configuration.d.ts` -- regenerate it with `pnpm --filter @pairflix/api cf-typegen` when you
+change bindings, vars or secrets.
