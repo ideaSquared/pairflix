@@ -202,6 +202,10 @@ export const subTrigger = recipe({
       '&[data-highlighted]': {
         background: vars.colors.background.hover,
       },
+      '&:focus-visible': {
+        outline: `2px solid ${vars.colors.primary}`,
+        outlineOffset: '-2px',
+      },
     },
   },
   variants: {
@@ -246,6 +250,10 @@ export const checkboxItem = recipe({
       },
       '&[data-highlighted]': {
         background: vars.colors.background.hover,
+      },
+      '&:focus-visible': {
+        outline: `2px solid ${vars.colors.primary}`,
+        outlineOffset: '-2px',
       },
     },
   },
