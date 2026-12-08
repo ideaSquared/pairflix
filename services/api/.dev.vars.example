@@ -1,5 +1,7 @@
 # Local Worker secrets for `wrangler dev`. Copy to `.dev.vars` (git-ignored).
 # In production set these with `wrangler secret put <NAME>`.
+# The names here are also the secrets `wrangler types` adds to the generated Env
+# (`pnpm cf-typegen`, worker-configuration.d.ts) -- add a new secret here, then regenerate.
 
 # wrangler.jsonc's vars.ENVIRONMENT is "production" (needed for the real deploy -- flips the
 # session cookie to Secure and enables real email sending, see src/lib/session.ts and

@@ -1,18 +1,12 @@
 import type { D1Migration } from 'cloudflare:test';
-import type { Bindings } from '../types';
 
 declare global {
-	// `cloudflare:workers`'s `env` export is typed against this ambient `Cloudflare.Env` interface
-	// (from @cloudflare/workers-types) -- extend it with our real Bindings plus the test-only binding
-	// vitest.config.ts injects. `declare global` because the imports above make this file a module.
+	// worker-configuration.d.ts (`wrangler types`) declares `Cloudflare.Env` and `GlobalProps`; this
+	// adds only the test-only binding vitest.config.ts injects. `declare global` because the import
+	// above makes this file a module.
 	namespace Cloudflare {
-		interface Env extends Bindings {
+		interface Env {
 			TEST_MIGRATIONS: D1Migration[];
-		}
-		// Types `exports.default` from `cloudflare:workers` as the Worker's own default export, the
-		// same declaration `wrangler types` writes into worker-configuration.d.ts.
-		interface GlobalProps {
-			mainModule: typeof import('../index');
 		}
 	}
 

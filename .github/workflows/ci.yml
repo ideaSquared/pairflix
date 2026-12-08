@@ -95,10 +95,10 @@ jobs:
         run: pnpm build
 
       - name: Check generated Worker bindings are current
-        # Catches vars added to services/api/wrangler.jsonc without regenerating
-        # worker-configuration.d.ts (`pnpm --filter @pairflix/api cf-typegen`) -- see
-        # docs/runbook.md's environment-variable drift note.
-        run: pnpm --filter @pairflix/api exec wrangler types --check
+        # Catches bindings or vars added to services/api/wrangler.jsonc, or secrets added to
+        # services/api/.dev.vars.example, without regenerating worker-configuration.d.ts
+        # (`pnpm --filter @pairflix/api cf-typegen`), which src/types.ts derives Bindings from.
+        run: pnpm --filter @pairflix/api cf-typegen --check
 
       - name: Dry-run deploy of every Worker
         run: |

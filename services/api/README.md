@@ -33,7 +33,7 @@ services/api/
 │   ├── middleware/    # auth (session), csrf, household membership, entitlements, IP rate limiting
 │   ├── lib/            # business logic: recommendation, llm, providers, billing, admin*, etc.
 │   ├── test/            # @cloudflare/vitest-plugin setup (migrations, auth helpers)
-│   ├── types.ts        # Worker Env bindings
+│   ├── types.ts        # Bindings derived from the generated Env (worker-configuration.d.ts)
 │   └── index.ts         # Hono app entry point (wrangler.jsonc's `main`)
 ├── package.json
 ├── tsconfig.json
