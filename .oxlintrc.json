@@ -101,6 +101,12 @@
       }
     },
     {
+      "files": ["services/api/scripts/**"],
+      "rules": {
+        "no-console": "off"
+      }
+    },
+    {
       "files": ["services/api/src/**/*.ts"],
       "excludeFiles": ["**/*.{test,spec}.ts", "**/__tests__/**"],
       "rules": {
@@ -114,6 +120,8 @@
     "build",
     "coverage",
     ".turbo",
+    ".wrangler",
+    "storybook-static",
     "**/*.d.ts"
   ]
 }

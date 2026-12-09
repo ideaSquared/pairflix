@@ -556,7 +556,7 @@ export const CommonUIPatterns: Story = {
         Split Layout
       </SectionTitle>
       {/* Flex always sets its own inline height ('100%' or 'auto'), so only an inline override can win here. */}
-      {/* eslint-disable-next-line react/forbid-component-props */}
+      {/* oxlint-disable-next-line react/forbid-component-props */}
       <Flex style={{ height: '240px', overflow: 'hidden' }}>
         <Flex direction="column" justifyContent="center" flex="1" gap="md">
           <h3 style={{ margin: '0 0 16px 0' }}>Left Side</h3>

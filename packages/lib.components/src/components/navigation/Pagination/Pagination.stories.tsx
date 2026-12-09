@@ -286,7 +286,7 @@ export const DarkTheme: Story = {
  */
 export const Interactive: Story = {
   render: () => {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    // oxlint-disable-next-line react/rules-of-hooks
     const [currentPage, setCurrentPage] = useState(1);
     const totalItems = 237;
     const itemsPerPage = 10;

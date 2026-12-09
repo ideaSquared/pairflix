@@ -1,7 +1,6 @@
 // Polyfill for TextEncoder and TextDecoder (needed for modern browser APIs)
 import { TextDecoder, TextEncoder } from 'util';
-global.TextEncoder = TextEncoder as any;
-global.TextDecoder = TextDecoder as any;
+Object.assign(globalThis, { TextEncoder, TextDecoder });
 
 // jest-dom adds custom matchers for asserting on DOM nodes.
 // allows you to do things like:
@@ -24,16 +23,14 @@ vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 // Extend global types for TypeScript - must be before using globals
 declare global {
-  // Use interfaces to avoid circular references
   interface Window {
-    React: any; // Using any to avoid circular references
-    render: any; // Using any to avoid circular references
+    React: typeof React;
+    render: typeof render;
   }
 }
 
 // Assign to globals (now properly typed)
-(global as any).React = React;
-(global as any).render = render;
+Object.assign(globalThis, { React, render });
 
 // Configure jest-axe for accessibility testing
 import { configureAxe } from 'jest-axe';
@@ -48,4 +45,4 @@ const axe = configureAxe({
   },
 });
 
-(global as any).axe = axe;
+Object.assign(globalThis, { axe });

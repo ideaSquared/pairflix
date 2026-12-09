@@ -25,7 +25,7 @@ const AcceptInvitePage: React.FC = () => {
 
   useEffect(() => {
     if (token) acceptMutation.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [token]);
 
   return (

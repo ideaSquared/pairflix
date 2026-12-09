@@ -411,7 +411,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               />
             </aside>
             {/* Backdrop dismiss target, not a focusable control -- the sidebar's own contents remain keyboard-navigable. */}
-            {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+            {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
             <div
               className={mobileOverlay({ visible: mobileSidebarVisible })}
               onClick={() => setMobileSidebarVisible(false)}

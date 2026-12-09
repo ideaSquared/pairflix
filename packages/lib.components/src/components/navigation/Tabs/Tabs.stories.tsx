@@ -124,7 +124,7 @@ export const Default: Story = {
  */
 export const ControlledTabs: Story = {
   render: () => {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    // oxlint-disable-next-line react/rules-of-hooks
     const [activeTab, setActiveTab] = useState('tab1');
 
     return (
@@ -540,14 +540,14 @@ export const DarkTheme: Story = {
  */
 export const DynamicTabs: Story = {
   render: () => {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    // oxlint-disable-next-line react/rules-of-hooks
     const [tabs, setTabs] = useState([
       { id: 'tab1', label: 'First Tab', content: 'Content for first tab' },
       { id: 'tab2', label: 'Second Tab', content: 'Content for second tab' },
     ]);
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    // oxlint-disable-next-line react/rules-of-hooks
     const [activeTab, setActiveTab] = useState('tab1');
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    // oxlint-disable-next-line react/rules-of-hooks
     const [counter, setCounter] = useState(3);
 
     const addTab = () => {

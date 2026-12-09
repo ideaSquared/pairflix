@@ -80,7 +80,7 @@ const AuditLogContent: React.FC = () => {
     };
 
     fetchInitialData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
 
   // Re-fetch logs when page changes
@@ -88,7 +88,7 @@ const AuditLogContent: React.FC = () => {
     if (!isLoading) {
       fetchLogs();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, [page]);
 
   // Fetch logs based on current filters
