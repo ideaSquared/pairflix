@@ -8,6 +8,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report",
+    "lint": "oxlint --report-unused-disable-directives-severity=error .",
     "type-check": "tsc --noEmit"
   },
   "devDependencies": {

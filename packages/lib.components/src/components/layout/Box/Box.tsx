@@ -260,7 +260,7 @@ export const Box = forwardRef<HTMLDivElement, BoxProps>(
       <Component
         ref={ref}
         className={className}
-        // eslint-disable-next-line react/forbid-component-props
+        // oxlint-disable-next-line react/forbid-component-props
         style={{ ...computedStyle, ...style }}
         {...rest}
       >

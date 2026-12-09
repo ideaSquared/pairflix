@@ -69,7 +69,7 @@ const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
 
   return (
     <>
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- stopPropagation guard only, not itself an interactive control (the real controls -- Button, menu items -- are its children); carried over unchanged from the prior CSS-in-JS version, which this lint rule never saw due to its capitalized wrapper tag name */}
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- stopPropagation guard only, not itself an interactive control (the real controls -- Button, menu items -- are its children); carried over unchanged from the prior CSS-in-JS version, which this lint rule never saw due to its capitalized wrapper tag name */}
       <div className={styles.menuContainer} onClick={e => e.stopPropagation()}>
         <Button
           className={styles.menuButton}

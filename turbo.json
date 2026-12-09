@@ -45,8 +45,7 @@
       "persistent": true
     },
     "lint": {
-      "outputs": [],
-      "inputs": ["src/**", "*.config.{js,ts,mjs}"]
+      "outputs": []
     },
     "type-check": {
       "dependsOn": ["^build"],
