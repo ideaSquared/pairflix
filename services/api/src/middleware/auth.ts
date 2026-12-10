@@ -10,31 +10,31 @@ import type { AppEnv } from '../types';
  * suspend/ban takes effect on the next request even though nothing revoked the session row itself
  * -- only `PATCH /admin/users/:userId/status` does that; the generic admin user PATCH doesn't. */
 export const sessionMiddleware = createMiddleware<AppEnv>(async (c, next) => {
-	c.set('userId', null);
-	const token = getCookie(c, 'session');
-	if (token) {
-		const db = createDb(c.env.DB);
-		const row = await db
-			.select({
-				userId: sessions.userId,
-				expiresAt: sessions.expiresAt,
-				status: users.status,
-			})
-			.from(sessions)
-			.innerJoin(users, eq(sessions.userId, users.id))
-			.where(eq(sessions.id, await hashToken(token)))
-			.get();
-		const isBlockedStatus =
-			row?.status === 'suspended' || row?.status === 'banned';
-		if (row && row.expiresAt.getTime() > Date.now() && !isBlockedStatus) {
-			c.set('userId', row.userId);
-		}
-	}
-	await next();
+  c.set('userId', null);
+  const token = getCookie(c, 'session');
+  if (token) {
+    const db = createDb(c.env.DB);
+    const row = await db
+      .select({
+        userId: sessions.userId,
+        expiresAt: sessions.expiresAt,
+        status: users.status,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(eq(sessions.id, await hashToken(token)))
+      .get();
+    const isBlockedStatus =
+      row?.status === 'suspended' || row?.status === 'banned';
+    if (row && row.expiresAt.getTime() > Date.now() && !isBlockedStatus) {
+      c.set('userId', row.userId);
+    }
+  }
+  await next();
 });
 
 const isHealthPath = (path: string): boolean =>
-	path === '/health' || path.startsWith('/health/');
+  path === '/health' || path.startsWith('/health/');
 
 /**
  * `sessionMiddleware` for every path except the ops endpoint, which authenticates with a GitHub
@@ -43,20 +43,20 @@ const isHealthPath = (path: string): boolean =>
  * liveness probe must not depend on D1, and `/health/ready` checks D1 itself.
  */
 export const sessionMiddlewareExceptOps = createMiddleware<AppEnv>(
-	async (c, next) => {
-		if (isOpsPath(c.req.path) || isHealthPath(c.req.path)) {
-			c.set('userId', null);
-			return next();
-		}
-		return sessionMiddleware(c, next);
-	}
+  async (c, next) => {
+    if (isOpsPath(c.req.path) || isHealthPath(c.req.path)) {
+      c.set('userId', null);
+      return next();
+    }
+    return sessionMiddleware(c, next);
+  }
 );
 
 /** Gate for authenticated endpoints -- 401s when there is no authenticated user. */
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
-	if (!c.get('userId'))
-		return c.json({ error: 'Authentication required' }, 401);
-	return next();
+  if (!c.get('userId'))
+    return c.json({ error: 'Authentication required' }, 401);
+  return next();
 });
 
 /**
@@ -70,24 +70,24 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
  * client-side for UX, but this is the real gate.
  */
 export const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
-	const userId = c.get('userId');
-	const db = createDb(c.env.DB);
-	const user = userId
-		? await db
-				.select({ role: users.role, totpEnabled: users.totpEnabled })
-				.from(users)
-				.where(eq(users.id, userId))
-				.get()
-		: null;
-	if (user?.role !== 'admin') return c.json({ error: 'Forbidden' }, 403);
-	if (!user.totpEnabled) {
-		return c.json(
-			{
-				error: 'Two-factor authentication is required for admin accounts',
-				details: ['Enable 2FA from account settings, then retry.'],
-			},
-			403
-		);
-	}
-	return next();
+  const userId = c.get('userId');
+  const db = createDb(c.env.DB);
+  const user = userId
+    ? await db
+        .select({ role: users.role, totpEnabled: users.totpEnabled })
+        .from(users)
+        .where(eq(users.id, userId))
+        .get()
+    : null;
+  if (user?.role !== 'admin') return c.json({ error: 'Forbidden' }, 403);
+  if (!user.totpEnabled) {
+    return c.json(
+      {
+        error: 'Two-factor authentication is required for admin accounts',
+        details: ['Enable 2FA from account settings, then retry.'],
+      },
+      403
+    );
+  }
+  return next();
 });

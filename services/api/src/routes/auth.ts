@@ -1,11 +1,11 @@
 import { authTokens, createDb, sessions, users } from '@pairflix/db';
 import {
-	ForgotPasswordRequestSchema,
-	LoginRequestSchema,
-	RegisterRequestSchema,
-	ResendVerificationRequestSchema,
-	ResetPasswordRequestSchema,
-	VerifyEmailRequestSchema,
+  ForgotPasswordRequestSchema,
+  LoginRequestSchema,
+  RegisterRequestSchema,
+  ResendVerificationRequestSchema,
+  ResetPasswordRequestSchema,
+  VerifyEmailRequestSchema,
 } from '@pairflix/lib.validation';
 import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -13,18 +13,18 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { auditInfo } from '../lib/audit';
 import { invalidateRecoveryTokens } from '../lib/authTokens';
 import {
-	hashPassword,
-	hashToken,
-	timingSafeEqual,
-	verifyPassword,
+  hashPassword,
+  hashToken,
+  timingSafeEqual,
+  verifyPassword,
 } from '../lib/crypto';
 import { sendPasswordResetEmail, sendVerificationEmail } from '../lib/email';
 import { newId, randomToken } from '../lib/id';
 import {
-	FAILED_ATTEMPT_LIMIT,
-	LOCKOUT_MS,
-	endSession,
-	startSession,
+  FAILED_ATTEMPT_LIMIT,
+  LOCKOUT_MS,
+  endSession,
+  startSession,
 } from '../lib/session';
 import { verifySecondFactor } from '../lib/two-factor';
 import { requireAuth } from '../middleware/auth';
@@ -49,432 +49,432 @@ const IP_RATE_WINDOW_MINUTES = 15;
  * Skipping the hash entirely for a missing user (the previous behavior) leaked account existence
  * through response timing. */
 const DUMMY_PASSWORD_HASH =
-	'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+  'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 authRoutes.get('/csrf-token', c => {
-	const token = randomToken();
-	setCookie(c, 'csrfToken', token, {
-		secure: c.env.ENVIRONMENT !== 'development',
-		sameSite: 'Lax',
-		path: '/',
-		maxAge: 24 * 60 * 60,
-	});
-	return c.json({ csrfToken: token });
+  const token = randomToken();
+  setCookie(c, 'csrfToken', token, {
+    secure: c.env.ENVIRONMENT !== 'development',
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: 24 * 60 * 60,
+  });
+  return c.json({ csrfToken: token });
 });
 
 const registerRateLimit = ipRateLimit({
-	routeName: 'register',
-	limit: IP_RATE_LIMIT,
-	windowMinutes: IP_RATE_WINDOW_MINUTES,
+  routeName: 'register',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
 
 authRoutes.post('/register', registerRateLimit, async c => {
-	const parsed = RegisterRequestSchema.safeParse(
-		await c.req.json().catch(() => null)
-	);
-	if (!parsed.success) {
-		return c.json(
-			{
-				error: 'Invalid input',
-				details: parsed.error.issues.map(i => i.message),
-			},
-			400
-		);
-	}
+  const parsed = RegisterRequestSchema.safeParse(
+    await c.req.json().catch(() => null)
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Invalid input',
+        details: parsed.error.issues.map(i => i.message),
+      },
+      400
+    );
+  }
 
-	const db = createDb(c.env.DB);
-	const existingEmail = await db
-		.select({ id: users.id })
-		.from(users)
-		.where(eq(users.email, parsed.data.email))
-		.get();
-	if (existingEmail)
-		return c.json({ error: 'That email is already registered' }, 409);
-	const existingUsername = await db
-		.select({ id: users.id })
-		.from(users)
-		.where(eq(users.username, parsed.data.username))
-		.get();
-	if (existingUsername)
-		return c.json({ error: 'That username is already taken' }, 409);
+  const db = createDb(c.env.DB);
+  const existingEmail = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, parsed.data.email))
+    .get();
+  if (existingEmail)
+    return c.json({ error: 'That email is already registered' }, 409);
+  const existingUsername = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.username, parsed.data.username))
+    .get();
+  if (existingUsername)
+    return c.json({ error: 'That username is already taken' }, 409);
 
-	const userId = newId('user');
-	const now = new Date();
-	// The two checks above narrow the common case but aren't atomic with this insert -- a
-	// concurrent registration for the same email/username can still slip through between them.
-	// onConflictDoNothing (same convention as lib/household.ts's acceptInvite) makes the insert
-	// itself the source of truth: if it silently no-ops, a genuine race just happened.
-	const inserted = await db
-		.insert(users)
-		.values({
-			id: userId,
-			username: parsed.data.username,
-			email: parsed.data.email,
-			passwordHash: await hashPassword(parsed.data.password),
-			createdAt: now,
-			updatedAt: now,
-		})
-		.onConflictDoNothing()
-		.returning({ id: users.id });
-	if (inserted.length === 0) {
-		return c.json(
-			{ error: 'That email or username is already registered' },
-			409
-		);
-	}
+  const userId = newId('user');
+  const now = new Date();
+  // The two checks above narrow the common case but aren't atomic with this insert -- a
+  // concurrent registration for the same email/username can still slip through between them.
+  // onConflictDoNothing (same convention as lib/household.ts's acceptInvite) makes the insert
+  // itself the source of truth: if it silently no-ops, a genuine race just happened.
+  const inserted = await db
+    .insert(users)
+    .values({
+      id: userId,
+      username: parsed.data.username,
+      email: parsed.data.email,
+      passwordHash: await hashPassword(parsed.data.password),
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: users.id });
+  if (inserted.length === 0) {
+    return c.json(
+      { error: 'That email or username is already registered' },
+      409
+    );
+  }
 
-	const verifyToken = randomToken();
-	await db.insert(authTokens).values({
-		id: verifyToken,
-		userId,
-		purpose: 'verify_email',
-		expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-		createdAt: now,
-	});
-	await sendVerificationEmail(c.env, parsed.data.email, verifyToken);
+  const verifyToken = randomToken();
+  await db.insert(authTokens).values({
+    id: verifyToken,
+    userId,
+    purpose: 'verify_email',
+    expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
+    createdAt: now,
+  });
+  await sendVerificationEmail(c.env, parsed.data.email, verifyToken);
 
-	await auditInfo(db, 'User registered', 'auth', {
-		userId,
-		email: parsed.data.email,
-	});
+  await auditInfo(db, 'User registered', 'auth', {
+    userId,
+    email: parsed.data.email,
+  });
 
-	// No session here -- email verification is required before login (see '/login' below), so
-	// registering doesn't grant access on its own.
-	return c.json(
-		{
-			data: {
-				id: userId,
-				username: parsed.data.username,
-				email: parsed.data.email,
-			},
-		},
-		201
-	);
+  // No session here -- email verification is required before login (see '/login' below), so
+  // registering doesn't grant access on its own.
+  return c.json(
+    {
+      data: {
+        id: userId,
+        username: parsed.data.username,
+        email: parsed.data.email,
+      },
+    },
+    201
+  );
 });
 
 const loginRateLimit = ipRateLimit({
-	routeName: 'login',
-	limit: IP_RATE_LIMIT,
-	windowMinutes: IP_RATE_WINDOW_MINUTES,
+  routeName: 'login',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
 
 authRoutes.post('/login', loginRateLimit, requireCsrfToken, async c => {
-	const parsed = LoginRequestSchema.safeParse(
-		await c.req.json().catch(() => null)
-	);
-	if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
+  const parsed = LoginRequestSchema.safeParse(
+    await c.req.json().catch(() => null)
+  );
+  if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
 
-	const db = createDb(c.env.DB);
-	const user = await db
-		.select()
-		.from(users)
-		.where(eq(users.email, parsed.data.email))
-		.get();
+  const db = createDb(c.env.DB);
+  const user = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, parsed.data.email))
+    .get();
 
-	// Unknown email: leave lockout state untouched (there's no user row to update), so this stays
-	// indistinguishable from a bad password -- no side channel reveals whether the email is registered.
-	const recordFailure = async (
-		knownUser: NonNullable<typeof user>
-	): Promise<void> => {
-		// Incremented in SQL, not from the row read above: concurrent failures must each count. A
-		// failure landing while another request's lock is active is not counted, so it can neither
-		// clear nor shorten that lock.
-		const now = Date.now();
-		const next = sql`${users.failedLoginAttempts} + 1`;
-		const reachesLimit = sql`${next} >= ${FAILED_ATTEMPT_LIMIT}`;
-		await db
-			.update(users)
-			.set({
-				failedLoginAttempts: sql`case when ${reachesLimit} then 0 else ${next} end`,
-				lockedUntil: sql`case when ${reachesLimit} then ${now + LOCKOUT_MS} else null end`,
-			})
-			.where(
-				and(
-					eq(users.id, knownUser.id),
-					or(isNull(users.lockedUntil), lte(users.lockedUntil, new Date(now)))
-				)
-			);
-	};
+  // Unknown email: leave lockout state untouched (there's no user row to update), so this stays
+  // indistinguishable from a bad password -- no side channel reveals whether the email is registered.
+  const recordFailure = async (
+    knownUser: NonNullable<typeof user>
+  ): Promise<void> => {
+    // Incremented in SQL, not from the row read above: concurrent failures must each count. A
+    // failure landing while another request's lock is active is not counted, so it can neither
+    // clear nor shorten that lock.
+    const now = Date.now();
+    const next = sql`${users.failedLoginAttempts} + 1`;
+    const reachesLimit = sql`${next} >= ${FAILED_ATTEMPT_LIMIT}`;
+    await db
+      .update(users)
+      .set({
+        failedLoginAttempts: sql`case when ${reachesLimit} then 0 else ${next} end`,
+        lockedUntil: sql`case when ${reachesLimit} then ${now + LOCKOUT_MS} else null end`,
+      })
+      .where(
+        and(
+          eq(users.id, knownUser.id),
+          or(isNull(users.lockedUntil), lte(users.lockedUntil, new Date(now)))
+        )
+      );
+  };
 
-	const isLocked = Boolean(
-		user?.lockedUntil && user.lockedUntil.getTime() > Date.now()
-	);
-	// Always run a real PBKDF2 verify, even for an unknown email, so response timing doesn't
-	// reveal whether the email is registered -- `DUMMY_PASSWORD_HASH` costs the same to check as a
-	// real stored hash.
-	const passwordValid = user
-		? await verifyPassword(parsed.data.password, user.passwordHash)
-		: await verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH).then(
-				() => false
-			);
+  const isLocked = Boolean(
+    user?.lockedUntil && user.lockedUntil.getTime() > Date.now()
+  );
+  // Always run a real PBKDF2 verify, even for an unknown email, so response timing doesn't
+  // reveal whether the email is registered -- `DUMMY_PASSWORD_HASH` costs the same to check as a
+  // real stored hash.
+  const passwordValid = user
+    ? await verifyPassword(parsed.data.password, user.passwordHash)
+    : await verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH).then(
+        () => false
+      );
 
-	if (!user || !passwordValid) {
-		// Skip bookkeeping for an already-locked account: incrementing `failedLoginAttempts` here
-		// would read as `locked = attempts >= FAILED_ATTEMPT_LIMIT` on a freshly-reset counter and
-		// clear `lockedUntil` early. A wrong password never reveals suspension/ban/lockout/pending
-		// status either -- those only fire below, once the password is confirmed correct.
-		if (user && !isLocked) await recordFailure(user);
-		return c.json({ error: 'Invalid email or password' }, 401);
-	}
+  if (!user || !passwordValid) {
+    // Skip bookkeeping for an already-locked account: incrementing `failedLoginAttempts` here
+    // would read as `locked = attempts >= FAILED_ATTEMPT_LIMIT` on a freshly-reset counter and
+    // clear `lockedUntil` early. A wrong password never reveals suspension/ban/lockout/pending
+    // status either -- those only fire below, once the password is confirmed correct.
+    if (user && !isLocked) await recordFailure(user);
+    return c.json({ error: 'Invalid email or password' }, 401);
+  }
 
-	if (user.status === 'suspended') {
-		return c.json(
-			{ error: 'Account suspended', details: ['Contact support for help'] },
-			403
-		);
-	}
-	if (user.status === 'banned') {
-		return c.json(
-			{ error: 'Account banned', details: ['Contact support for help'] },
-			403
-		);
-	}
+  if (user.status === 'suspended') {
+    return c.json(
+      { error: 'Account suspended', details: ['Contact support for help'] },
+      403
+    );
+  }
+  if (user.status === 'banned') {
+    return c.json(
+      { error: 'Account banned', details: ['Contact support for help'] },
+      403
+    );
+  }
 
-	if (isLocked) {
-		const retryAfterSeconds = Math.ceil(
-			(user.lockedUntil!.getTime() - Date.now()) / 1000
-		);
-		c.header('Retry-After', String(retryAfterSeconds));
-		return c.json(
-			{
-				error: 'Too many failed attempts',
-				details: [`Try again in ${Math.ceil(retryAfterSeconds / 60)}m`],
-			},
-			429
-		);
-	}
+  if (isLocked) {
+    const retryAfterSeconds = Math.ceil(
+      (user.lockedUntil!.getTime() - Date.now()) / 1000
+    );
+    c.header('Retry-After', String(retryAfterSeconds));
+    return c.json(
+      {
+        error: 'Too many failed attempts',
+        details: [`Try again in ${Math.ceil(retryAfterSeconds / 60)}m`],
+      },
+      429
+    );
+  }
 
-	// An admin force-password-reset must be completed before the old password works again.
-	if (user.passwordResetRequired) {
-		return c.json(
-			{
-				error: 'You must reset your password before logging in',
-				details: ['Check your email for reset instructions.'],
-			},
-			403
-		);
-	}
+  // An admin force-password-reset must be completed before the old password works again.
+  if (user.passwordResetRequired) {
+    return c.json(
+      {
+        error: 'You must reset your password before logging in',
+        details: ['Check your email for reset instructions.'],
+      },
+      403
+    );
+  }
 
-	if (user.totpEnabled) {
-		if (!parsed.data.totpCode) {
-			// Password already verified above -- this isn't a bad-credentials attempt, so it must
-			// not count toward the lockout (recordFailure below is for wrong passwords elsewhere in
-			// this handler).
-			return c.json({ error: 'TOTP code required' }, 401);
-		}
-		const result = await verifySecondFactor(
-			user,
-			parsed.data.totpCode,
-			c.env.SESSION_SECRET ?? ''
-		);
-		if (!result.ok) {
-			await recordFailure(user);
-			return c.json({ error: 'Invalid or expired code' }, 401);
-		}
-		if (result.consumedBackupCodes) {
-			await db
-				.update(users)
-				.set({ totpBackupCodes: result.consumedBackupCodes })
-				.where(eq(users.id, user.id));
-		}
-	}
+  if (user.totpEnabled) {
+    if (!parsed.data.totpCode) {
+      // Password already verified above -- this isn't a bad-credentials attempt, so it must
+      // not count toward the lockout (recordFailure below is for wrong passwords elsewhere in
+      // this handler).
+      return c.json({ error: 'TOTP code required' }, 401);
+    }
+    const result = await verifySecondFactor(
+      user,
+      parsed.data.totpCode,
+      c.env.SESSION_SECRET ?? ''
+    );
+    if (!result.ok) {
+      await recordFailure(user);
+      return c.json({ error: 'Invalid or expired code' }, 401);
+    }
+    if (result.consumedBackupCodes) {
+      await db
+        .update(users)
+        .set({ totpBackupCodes: result.consumedBackupCodes })
+        .where(eq(users.id, user.id));
+    }
+  }
 
-	await db
-		.update(users)
-		.set({ failedLoginAttempts: 0, lockedUntil: null })
-		.where(eq(users.id, user.id));
+  await db
+    .update(users)
+    .set({ failedLoginAttempts: 0, lockedUntil: null })
+    .where(eq(users.id, user.id));
 
-	if (!user.emailVerified) {
-		return c.json(
-			{
-				error: 'Verify your email before logging in',
-				details: [
-					'Check your inbox for the verification link, or request a new one below.',
-				],
-			},
-			403
-		);
-	}
-	if (user.status === 'pending') {
-		return c.json(
-			{
-				error: 'Your account is pending activation',
-				details: ['Contact support for help.'],
-			},
-			403
-		);
-	}
+  if (!user.emailVerified) {
+    return c.json(
+      {
+        error: 'Verify your email before logging in',
+        details: [
+          'Check your inbox for the verification link, or request a new one below.',
+        ],
+      },
+      403
+    );
+  }
+  if (user.status === 'pending') {
+    return c.json(
+      {
+        error: 'Your account is pending activation',
+        details: ['Contact support for help.'],
+      },
+      403
+    );
+  }
 
-	await auditInfo(db, 'User logged in', 'auth', {
-		userId: user.id,
-		email: user.email,
-	});
+  await auditInfo(db, 'User logged in', 'auth', {
+    userId: user.id,
+    email: user.email,
+  });
 
-	await startSession(c, db, user.id);
+  await startSession(c, db, user.id);
 
-	// Only set once the session actually exists -- best-effort from here on, since the login has
-	// already succeeded (the client already has a session cookie): a failure updating this
-	// bookkeeping column shouldn't turn an otherwise-successful login into a 500. Setting it any
-	// earlier risks the reverse problem this fixes -- a non-null "Last Login" (which the admin CSV
-	// export treats as a real last-successful-login timestamp) even though `startSession` itself
-	// then failed and no session was actually granted.
-	try {
-		await db
-			.update(users)
-			.set({ lastLogin: new Date() })
-			.where(eq(users.id, user.id));
-	} catch (error) {
-		log.error('last login update failed', {}, error);
-	}
+  // Only set once the session actually exists -- best-effort from here on, since the login has
+  // already succeeded (the client already has a session cookie): a failure updating this
+  // bookkeeping column shouldn't turn an otherwise-successful login into a 500. Setting it any
+  // earlier risks the reverse problem this fixes -- a non-null "Last Login" (which the admin CSV
+  // export treats as a real last-successful-login timestamp) even though `startSession` itself
+  // then failed and no session was actually granted.
+  try {
+    await db
+      .update(users)
+      .set({ lastLogin: new Date() })
+      .where(eq(users.id, user.id));
+  } catch (error) {
+    log.error('last login update failed', {}, error);
+  }
 
-	return c.json({
-		data: { id: user.id, username: user.username, email: user.email },
-	});
+  return c.json({
+    data: { id: user.id, username: user.username, email: user.email },
+  });
 });
 
 authRoutes.post('/logout', async c => {
-	const token = getCookie(c, 'session');
-	if (token) {
-		const db = createDb(c.env.DB);
-		const user = await db
-			.select({ id: users.id, email: users.email })
-			.from(sessions)
-			.innerJoin(users, eq(sessions.userId, users.id))
-			.where(eq(sessions.id, await hashToken(token)))
-			.get();
-		await endSession(c, db, token);
-		if (user) {
-			await auditInfo(db, 'User logged out', 'auth', {
-				userId: user.id,
-				email: user.email,
-			});
-		}
-	}
-	return c.body(null, 204);
+  const token = getCookie(c, 'session');
+  if (token) {
+    const db = createDb(c.env.DB);
+    const user = await db
+      .select({ id: users.id, email: users.email })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(eq(sessions.id, await hashToken(token)))
+      .get();
+    await endSession(c, db, token);
+    if (user) {
+      await auditInfo(db, 'User logged out', 'auth', {
+        userId: user.id,
+        email: user.email,
+      });
+    }
+  }
+  return c.body(null, 204);
 });
 
 authRoutes.get('/me', async c => {
-	const userId = c.get('userId');
-	if (!userId) return c.json({ error: 'Authentication required' }, 401);
+  const userId = c.get('userId');
+  if (!userId) return c.json({ error: 'Authentication required' }, 401);
 
-	const db = createDb(c.env.DB);
-	const user = await db
-		.select({
-			id: users.id,
-			username: users.username,
-			email: users.email,
-			role: users.role,
-			status: users.status,
-			emailVerified: users.emailVerified,
-			totpEnabled: users.totpEnabled,
-			preferences: users.preferences,
-			createdAt: users.createdAt,
-		})
-		.from(users)
-		.where(eq(users.id, userId))
-		.get();
-	if (!user) return c.json({ error: 'Not found' }, 404);
-	return c.json({ data: user });
+  const db = createDb(c.env.DB);
+  const user = await db
+    .select({
+      id: users.id,
+      username: users.username,
+      email: users.email,
+      role: users.role,
+      status: users.status,
+      emailVerified: users.emailVerified,
+      totpEnabled: users.totpEnabled,
+      preferences: users.preferences,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!user) return c.json({ error: 'Not found' }, 404);
+  return c.json({ data: user });
 });
 
 authRoutes.post('/verify-email', async c => {
-	const parsed = VerifyEmailRequestSchema.safeParse(
-		await c.req.json().catch(() => null)
-	);
-	if (!parsed.success) {
-		return c.json(
-			{
-				error: 'Invalid input',
-				details: parsed.error.issues.map(i => i.message),
-			},
-			400
-		);
-	}
+  const parsed = VerifyEmailRequestSchema.safeParse(
+    await c.req.json().catch(() => null)
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Invalid input',
+        details: parsed.error.issues.map(i => i.message),
+      },
+      400
+    );
+  }
 
-	const db = createDb(c.env.DB);
-	const row = await db
-		.select()
-		.from(authTokens)
-		.where(
-			and(
-				eq(authTokens.id, parsed.data.token),
-				or(
-					eq(authTokens.purpose, 'verify_email'),
-					eq(authTokens.purpose, 'change_email')
-				)
-			)
-		)
-		.get();
-	if (!row || row.consumedAt || row.expiresAt.getTime() < Date.now()) {
-		return c.json({ error: 'Invalid or expired verification link' }, 400);
-	}
+  const db = createDb(c.env.DB);
+  const row = await db
+    .select()
+    .from(authTokens)
+    .where(
+      and(
+        eq(authTokens.id, parsed.data.token),
+        or(
+          eq(authTokens.purpose, 'verify_email'),
+          eq(authTokens.purpose, 'change_email')
+        )
+      )
+    )
+    .get();
+  if (!row || row.consumedAt || row.expiresAt.getTime() < Date.now()) {
+    return c.json({ error: 'Invalid or expired verification link' }, 400);
+  }
 
-	// A 'change_email' token swaps in its `newEmail` (already proven reachable by this click) --
-	// a 'verify_email' token just confirms the address the account already has. `/api/me/email`
-	// already checked `newEmail` was free when this token was issued, but that was possibly days
-	// ago -- re-check immediately before the write so a since-claimed address 409s cleanly instead
-	// of throwing on the `users.email` unique constraint.
-	if (row.purpose === 'change_email' && row.newEmail) {
-		const claimed = await db
-			.select({ id: users.id })
-			.from(users)
-			.where(eq(users.email, row.newEmail))
-			.get();
-		if (claimed) return c.json({ error: 'email_taken' }, 409);
-	}
-	const updates =
-		row.purpose === 'change_email' && row.newEmail
-			? { email: row.newEmail, emailVerified: true }
-			: { emailVerified: true };
+  // A 'change_email' token swaps in its `newEmail` (already proven reachable by this click) --
+  // a 'verify_email' token just confirms the address the account already has. `/api/me/email`
+  // already checked `newEmail` was free when this token was issued, but that was possibly days
+  // ago -- re-check immediately before the write so a since-claimed address 409s cleanly instead
+  // of throwing on the `users.email` unique constraint.
+  if (row.purpose === 'change_email' && row.newEmail) {
+    const claimed = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, row.newEmail))
+      .get();
+    if (claimed) return c.json({ error: 'email_taken' }, 409);
+  }
+  const updates =
+    row.purpose === 'change_email' && row.newEmail
+      ? { email: row.newEmail, emailVerified: true }
+      : { emailVerified: true };
 
-	const verified = await db
-		.update(users)
-		.set(updates)
-		.where(eq(users.id, row.userId))
-		.returning({ id: users.id, email: users.email })
-		.get();
-	await db
-		.update(authTokens)
-		.set({ consumedAt: new Date() })
-		.where(eq(authTokens.id, row.id));
-	if (verified) {
-		await auditInfo(db, 'Email verified', 'auth', {
-			userId: verified.id,
-			email: verified.email,
-		});
-	}
-	return c.json({ data: { verified: true } });
+  const verified = await db
+    .update(users)
+    .set(updates)
+    .where(eq(users.id, row.userId))
+    .returning({ id: users.id, email: users.email })
+    .get();
+  await db
+    .update(authTokens)
+    .set({ consumedAt: new Date() })
+    .where(eq(authTokens.id, row.id));
+  if (verified) {
+    await auditInfo(db, 'Email verified', 'auth', {
+      userId: verified.id,
+      email: verified.email,
+    });
+  }
+  return c.json({ data: { verified: true } });
 });
 
 authRoutes.post('/verify-email/resend', requireAuth, async c => {
-	const userId = c.get('userId') as string;
-	const db = createDb(c.env.DB);
-	const user = await db
-		.select({
-			id: users.id,
-			email: users.email,
-			emailVerified: users.emailVerified,
-		})
-		.from(users)
-		.where(eq(users.id, userId))
-		.get();
-	if (!user) return c.json({ error: 'Not found' }, 404);
-	if (user.emailVerified) return c.json({ data: { alreadyVerified: true } });
+  const userId = c.get('userId') as string;
+  const db = createDb(c.env.DB);
+  const user = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      emailVerified: users.emailVerified,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!user) return c.json({ error: 'Not found' }, 404);
+  if (user.emailVerified) return c.json({ data: { alreadyVerified: true } });
 
-	const verifyToken = randomToken();
-	await db.insert(authTokens).values({
-		id: verifyToken,
-		userId: user.id,
-		purpose: 'verify_email',
-		expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-		createdAt: new Date(),
-	});
-	await sendVerificationEmail(c.env, user.email, verifyToken);
-	await auditInfo(db, 'Verification email resent', 'auth', {
-		userId: user.id,
-		email: user.email,
-	});
-	return c.json({ data: { sent: true } });
+  const verifyToken = randomToken();
+  await db.insert(authTokens).values({
+    id: verifyToken,
+    userId: user.id,
+    purpose: 'verify_email',
+    expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
+    createdAt: new Date(),
+  });
+  await sendVerificationEmail(c.env, user.email, verifyToken);
+  await auditInfo(db, 'Verification email resent', 'auth', {
+    userId: user.id,
+    email: user.email,
+  });
+  return c.json({ data: { sent: true } });
 });
 
 /**
@@ -483,247 +483,247 @@ authRoutes.post('/verify-email/resend', requireAuth, async c => {
  * Same anti-enumeration shape as '/forgot-password': always the same response either way.
  */
 const resendVerificationRateLimit = ipRateLimit({
-	routeName: 'resend-verification',
-	limit: IP_RATE_LIMIT,
-	windowMinutes: IP_RATE_WINDOW_MINUTES,
+  routeName: 'resend-verification',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
 
 authRoutes.post(
-	'/resend-verification',
-	resendVerificationRateLimit,
-	async c => {
-		const parsed = ResendVerificationRequestSchema.safeParse(
-			await c.req.json().catch(() => null)
-		);
-		if (!parsed.success) {
-			return c.json(
-				{
-					error: 'Invalid input',
-					details: parsed.error.issues.map(i => i.message),
-				},
-				400
-			);
-		}
+  '/resend-verification',
+  resendVerificationRateLimit,
+  async c => {
+    const parsed = ResendVerificationRequestSchema.safeParse(
+      await c.req.json().catch(() => null)
+    );
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'Invalid input',
+          details: parsed.error.issues.map(i => i.message),
+        },
+        400
+      );
+    }
 
-		const db = createDb(c.env.DB);
-		const user = await db
-			.select({
-				id: users.id,
-				email: users.email,
-				emailVerified: users.emailVerified,
-			})
-			.from(users)
-			.where(eq(users.email, parsed.data.email))
-			.get();
-		if (user && !user.emailVerified) {
-			const verifyToken = randomToken();
-			await db.insert(authTokens).values({
-				id: verifyToken,
-				userId: user.id,
-				purpose: 'verify_email',
-				expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-				createdAt: new Date(),
-			});
-			await sendVerificationEmail(c.env, user.email, verifyToken);
-			await auditInfo(db, 'Verification email resent', 'auth', {
-				userId: user.id,
-				email: user.email,
-			});
-		}
-		// Same response either way -- must never reveal whether an email is registered or verified.
-		return c.json({ data: { sent: true } });
-	}
+    const db = createDb(c.env.DB);
+    const user = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        emailVerified: users.emailVerified,
+      })
+      .from(users)
+      .where(eq(users.email, parsed.data.email))
+      .get();
+    if (user && !user.emailVerified) {
+      const verifyToken = randomToken();
+      await db.insert(authTokens).values({
+        id: verifyToken,
+        userId: user.id,
+        purpose: 'verify_email',
+        expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
+        createdAt: new Date(),
+      });
+      await sendVerificationEmail(c.env, user.email, verifyToken);
+      await auditInfo(db, 'Verification email resent', 'auth', {
+        userId: user.id,
+        email: user.email,
+      });
+    }
+    // Same response either way -- must never reveal whether an email is registered or verified.
+    return c.json({ data: { sent: true } });
+  }
 );
 
 const forgotPasswordRateLimit = ipRateLimit({
-	routeName: 'forgot-password',
-	limit: IP_RATE_LIMIT,
-	windowMinutes: IP_RATE_WINDOW_MINUTES,
+  routeName: 'forgot-password',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
 
 authRoutes.post('/forgot-password', forgotPasswordRateLimit, async c => {
-	const parsed = ForgotPasswordRequestSchema.safeParse(
-		await c.req.json().catch(() => null)
-	);
-	if (!parsed.success) {
-		return c.json(
-			{
-				error: 'Invalid input',
-				details: parsed.error.issues.map(i => i.message),
-			},
-			400
-		);
-	}
+  const parsed = ForgotPasswordRequestSchema.safeParse(
+    await c.req.json().catch(() => null)
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: 'Invalid input',
+        details: parsed.error.issues.map(i => i.message),
+      },
+      400
+    );
+  }
 
-	const db = createDb(c.env.DB);
-	const user = await db
-		.select({
-			id: users.id,
-			email: users.email,
-			passwordResetRequired: users.passwordResetRequired,
-		})
-		.from(users)
-		.where(eq(users.email, parsed.data.email))
-		.get();
-	if (user) {
-		// A new request supersedes any earlier unconsumed reset link for this user -- otherwise an
-		// older, still-valid token stays usable alongside the new one.
-		const resetToken = randomToken();
-		const resetTokenId = await hashToken(resetToken);
-		const unconsumedReset = and(
-			eq(authTokens.userId, user.id),
-			eq(authTokens.purpose, 'password_reset'),
-			isNull(authTokens.consumedAt)
-		);
-		await db.batch([
-			db.insert(authTokens).values({
-				id: resetTokenId,
-				userId: user.id,
-				purpose: 'password_reset',
-				forcedByAdmin: user.passwordResetRequired,
-				expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
-				createdAt: new Date(),
-			}),
-			db
-				.delete(authTokens)
-				.where(and(unconsumedReset, ne(authTokens.id, resetTokenId))),
-		]);
-		await sendPasswordResetEmail(c.env, user.email, resetToken);
-		await auditInfo(db, 'Password reset requested', 'auth', {
-			userId: user.id,
-			email: user.email,
-		});
-	}
-	// Same response either way -- this endpoint must never reveal whether an email is registered.
-	return c.json({ data: { sent: true } });
+  const db = createDb(c.env.DB);
+  const user = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      passwordResetRequired: users.passwordResetRequired,
+    })
+    .from(users)
+    .where(eq(users.email, parsed.data.email))
+    .get();
+  if (user) {
+    // A new request supersedes any earlier unconsumed reset link for this user -- otherwise an
+    // older, still-valid token stays usable alongside the new one.
+    const resetToken = randomToken();
+    const resetTokenId = await hashToken(resetToken);
+    const unconsumedReset = and(
+      eq(authTokens.userId, user.id),
+      eq(authTokens.purpose, 'password_reset'),
+      isNull(authTokens.consumedAt)
+    );
+    await db.batch([
+      db.insert(authTokens).values({
+        id: resetTokenId,
+        userId: user.id,
+        purpose: 'password_reset',
+        forcedByAdmin: user.passwordResetRequired,
+        expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+        createdAt: new Date(),
+      }),
+      db
+        .delete(authTokens)
+        .where(and(unconsumedReset, ne(authTokens.id, resetTokenId))),
+    ]);
+    await sendPasswordResetEmail(c.env, user.email, resetToken);
+    await auditInfo(db, 'Password reset requested', 'auth', {
+      userId: user.id,
+      email: user.email,
+    });
+  }
+  // Same response either way -- this endpoint must never reveal whether an email is registered.
+  return c.json({ data: { sent: true } });
 });
 
 const resetPasswordRateLimit = ipRateLimit({
-	routeName: 'reset-password',
-	limit: IP_RATE_LIMIT,
-	windowMinutes: IP_RATE_WINDOW_MINUTES,
+  routeName: 'reset-password',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
 
 authRoutes.post(
-	'/reset-password',
-	resetPasswordRateLimit,
-	requireCsrfToken,
-	async c => {
-		const parsed = ResetPasswordRequestSchema.safeParse(
-			await c.req.json().catch(() => null)
-		);
-		if (!parsed.success) {
-			return c.json(
-				{
-					error: 'Invalid input',
-					details: parsed.error.issues.map(i => i.message),
-				},
-				400
-			);
-		}
+  '/reset-password',
+  resetPasswordRateLimit,
+  requireCsrfToken,
+  async c => {
+    const parsed = ResetPasswordRequestSchema.safeParse(
+      await c.req.json().catch(() => null)
+    );
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'Invalid input',
+          details: parsed.error.issues.map(i => i.message),
+        },
+        400
+      );
+    }
 
-		const db = createDb(c.env.DB);
-		// Claim the token first: only the request whose conditional update flips it to consumed may
-		// change the password, so a link deleted, superseded or already used since it was issued
-		// (or by a concurrent submission) is rejected without side effects.
-		const now = new Date();
-		const claimed = await db
-			.update(authTokens)
-			.set({ consumedAt: now })
-			.where(
-				and(
-					eq(authTokens.id, await hashToken(parsed.data.token)),
-					eq(authTokens.purpose, 'password_reset'),
-					isNull(authTokens.consumedAt),
-					gt(authTokens.expiresAt, now)
-				)
-			)
-			.returning({ userId: authTokens.userId })
-			.get();
-		if (!claimed)
-			return c.json({ error: 'Invalid or expired reset link' }, 400);
+    const db = createDb(c.env.DB);
+    // Claim the token first: only the request whose conditional update flips it to consumed may
+    // change the password, so a link deleted, superseded or already used since it was issued
+    // (or by a concurrent submission) is rejected without side effects.
+    const now = new Date();
+    const claimed = await db
+      .update(authTokens)
+      .set({ consumedAt: now })
+      .where(
+        and(
+          eq(authTokens.id, await hashToken(parsed.data.token)),
+          eq(authTokens.purpose, 'password_reset'),
+          isNull(authTokens.consumedAt),
+          gt(authTokens.expiresAt, now)
+        )
+      )
+      .returning({ userId: authTokens.userId })
+      .get();
+    if (!claimed)
+      return c.json({ error: 'Invalid or expired reset link' }, 400);
 
-		// Completing a reset clears a required reset and restores the 'pending' it caused; an admin
-		// hold (pending without the flag) and every other status stay untouched. The CASE reads the
-		// status at write time, so a ban landing meanwhile is not overwritten.
-		// The batch is one transaction, so the select sees the flag as it was before the update
-		// clears it, for the audit entry.
-		const [priorRows, updatedRows] = await db.batch([
-			db
-				.select({ passwordResetRequired: users.passwordResetRequired })
-				.from(users)
-				.where(eq(users.id, claimed.userId)),
-			db
-				.update(users)
-				.set({
-					passwordHash: await hashPassword(parsed.data.password),
-					status: sql<
-						typeof users.$inferSelect.status
-					>`case when ${users.passwordResetRequired} = 1 and ${users.status} = 'pending' then 'active' else ${users.status} end`,
-					passwordResetRequired: false,
-					// The link may be how a locked-out user recovers; a 2FA account still has to log in after it.
-					failedLoginAttempts: 0,
-					lockedUntil: null,
-					// Receiving and clicking this link proves control of the address already on file --
-					// same standard as clicking a dedicated verify-email link.
-					emailVerified: true,
-				})
-				.where(eq(users.id, claimed.userId))
-				.returning({
-					id: users.id,
-					email: users.email,
-					status: users.status,
-					totpEnabled: users.totpEnabled,
-				}),
-			invalidateRecoveryTokens(db, claimed.userId),
-		]);
-		const updated = updatedRows[0];
-		if (!updated)
-			return c.json({ error: 'Invalid or expired reset link' }, 400);
+    // Completing a reset clears a required reset and restores the 'pending' it caused; an admin
+    // hold (pending without the flag) and every other status stay untouched. The CASE reads the
+    // status at write time, so a ban landing meanwhile is not overwritten.
+    // The batch is one transaction, so the select sees the flag as it was before the update
+    // clears it, for the audit entry.
+    const [priorRows, updatedRows] = await db.batch([
+      db
+        .select({ passwordResetRequired: users.passwordResetRequired })
+        .from(users)
+        .where(eq(users.id, claimed.userId)),
+      db
+        .update(users)
+        .set({
+          passwordHash: await hashPassword(parsed.data.password),
+          status: sql<
+            typeof users.$inferSelect.status
+          >`case when ${users.passwordResetRequired} = 1 and ${users.status} = 'pending' then 'active' else ${users.status} end`,
+          passwordResetRequired: false,
+          // The link may be how a locked-out user recovers; a 2FA account still has to log in after it.
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          // Receiving and clicking this link proves control of the address already on file --
+          // same standard as clicking a dedicated verify-email link.
+          emailVerified: true,
+        })
+        .where(eq(users.id, claimed.userId))
+        .returning({
+          id: users.id,
+          email: users.email,
+          status: users.status,
+          totpEnabled: users.totpEnabled,
+        }),
+      invalidateRecoveryTokens(db, claimed.userId),
+    ]);
+    const updated = updatedRows[0];
+    if (!updated)
+      return c.json({ error: 'Invalid or expired reset link' }, 400);
 
-		await auditInfo(db, 'Password reset completed', 'auth', {
-			userId: updated.id,
-			email: updated.email,
-			forcedByAdmin: Boolean(priorRows[0]?.passwordResetRequired),
-		});
+    await auditInfo(db, 'Password reset completed', 'auth', {
+      userId: updated.id,
+      email: updated.email,
+      forcedByAdmin: Boolean(priorRows[0]?.passwordResetRequired),
+    });
 
-		if (updated.status === 'suspended' || updated.status === 'banned') {
-			// Password is updated, but a reset shouldn't be a way around suspension/ban -- no session either.
-			return c.json(
-				{
-					error: 'Account suspended',
-					details: [
-						'Your password was updated, but this account is suspended.',
-					],
-				},
-				403
-			);
-		}
-		// Same gate '/login' applies to a still-pending (non-forced) account -- a reset shouldn't grant
-		// a session '/login' itself wouldn't.
-		if (updated.status === 'pending') {
-			return c.json(
-				{
-					error: 'Your account is pending activation',
-					details: ['Contact support for help.'],
-				},
-				403
-			);
-		}
+    if (updated.status === 'suspended' || updated.status === 'banned') {
+      // Password is updated, but a reset shouldn't be a way around suspension/ban -- no session either.
+      return c.json(
+        {
+          error: 'Account suspended',
+          details: [
+            'Your password was updated, but this account is suspended.',
+          ],
+        },
+        403
+      );
+    }
+    // Same gate '/login' applies to a still-pending (non-forced) account -- a reset shouldn't grant
+    // a session '/login' itself wouldn't.
+    if (updated.status === 'pending') {
+      return c.json(
+        {
+          error: 'Your account is pending activation',
+          details: ['Contact support for help.'],
+        },
+        403
+      );
+    }
 
-		// Password reset means every prior session is untrusted -- sign the whole account out.
-		await db.delete(sessions).where(eq(sessions.userId, claimed.userId));
-		// The emailed link proves only the inbox, so an account with 2FA signs in through /login for its code.
-		if (updated.totpEnabled) {
-			return c.json({
-				data: { id: updated.id, email: updated.email, twoFactorRequired: true },
-			});
-		}
-		await startSession(c, db, claimed.userId);
-		return c.json({
-			data: { id: updated.id, email: updated.email, twoFactorRequired: false },
-		});
-	}
+    // Password reset means every prior session is untrusted -- sign the whole account out.
+    await db.delete(sessions).where(eq(sessions.userId, claimed.userId));
+    // The emailed link proves only the inbox, so an account with 2FA signs in through /login for its code.
+    if (updated.totpEnabled) {
+      return c.json({
+        data: { id: updated.id, email: updated.email, twoFactorRequired: true },
+      });
+    }
+    await startSession(c, db, claimed.userId);
+    return c.json({
+      data: { id: updated.id, email: updated.email, twoFactorRequired: false },
+    });
+  }
 );
 
 /**
@@ -737,33 +737,33 @@ authRoutes.post(
  * other admin routes until they enroll via `POST /api/me/2fa/enroll`.
  */
 authRoutes.post('/bootstrap-admin', requireAuth, async c => {
-	const secret = c.env.ADMIN_BOOTSTRAP_SECRET;
-	if (!secret) return c.json({ error: 'Bootstrap not configured' }, 501);
+  const secret = c.env.ADMIN_BOOTSTRAP_SECRET;
+  if (!secret) return c.json({ error: 'Bootstrap not configured' }, 501);
 
-	const provided = c.req.header('x-bootstrap-secret') ?? '';
-	if (!timingSafeEqual(provided, secret))
-		return c.json({ error: 'Forbidden' }, 403);
+  const provided = c.req.header('x-bootstrap-secret') ?? '';
+  if (!timingSafeEqual(provided, secret))
+    return c.json({ error: 'Forbidden' }, 403);
 
-	const db = createDb(c.env.DB);
-	const existingAdmin = await db
-		.select({ id: users.id })
-		.from(users)
-		.where(eq(users.role, 'admin'))
-		.get();
-	if (existingAdmin) return c.json({ error: 'An admin already exists' }, 409);
+  const db = createDb(c.env.DB);
+  const existingAdmin = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.role, 'admin'))
+    .get();
+  if (existingAdmin) return c.json({ error: 'An admin already exists' }, 409);
 
-	const userId = c.get('userId') as string;
-	const updated = await db
-		.update(users)
-		.set({ role: 'admin' })
-		.where(eq(users.id, userId))
-		.returning({ id: users.id, email: users.email, role: users.role })
-		.get();
-	if (updated) {
-		await auditInfo(db, 'Bootstrapped first admin', 'auth', {
-			userId: updated.id,
-			email: updated.email,
-		});
-	}
-	return c.json({ data: updated });
+  const userId = c.get('userId') as string;
+  const updated = await db
+    .update(users)
+    .set({ role: 'admin' })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id, email: users.email, role: users.role })
+    .get();
+  if (updated) {
+    await auditInfo(db, 'Bootstrapped first admin', 'auth', {
+      userId: updated.id,
+      email: updated.email,
+    });
+  }
+  return c.json({ data: updated });
 });

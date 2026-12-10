@@ -21,12 +21,12 @@ const OPS_TEAM = { org: 'ideaSquared', team: 'pairflix' };
 export const opsRoutes = new Hono<AppEnv>();
 
 opsRoutes.all('/*', c =>
-	createOpsHandler({
-		product: 'pairflix',
-		authorize: (token, { fetch }) =>
-			checkTeamMembership(token, OPS_TEAM, fetch),
-		environment: c.env.ENVIRONMENT,
-		commands: createOpsCommands({ env: c.env }),
-		logger: log,
-	})(c.req.raw, OPS_BASE_PATH)
+  createOpsHandler({
+    product: 'pairflix',
+    authorize: (token, { fetch }) =>
+      checkTeamMembership(token, OPS_TEAM, fetch),
+    environment: c.env.ENVIRONMENT,
+    commands: createOpsCommands({ env: c.env }),
+    logger: log,
+  })(c.req.raw, OPS_BASE_PATH)
 );

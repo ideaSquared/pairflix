@@ -5,11 +5,11 @@ import { newId } from '../lib/id';
 import type { AppEnv } from '../types';
 
 type IpRateLimitOptions = {
-	/** Distinguishes this route's budget from others sharing the same IP -- part of the storage key. */
-	routeName: string;
-	/** Requests allowed per IP within `windowMinutes` before a 429. */
-	limit: number;
-	windowMinutes: number;
+  /** Distinguishes this route's budget from others sharing the same IP -- part of the storage key. */
+  routeName: string;
+  /** Requests allowed per IP within `windowMinutes` before a 429. */
+  limit: number;
+  windowMinutes: number;
 };
 
 /**
@@ -24,22 +24,22 @@ type IpRateLimitOptions = {
  * grow without bound on unauthenticated traffic.
  */
 export const ipRateLimit = (options: IpRateLimitOptions) => {
-	const { routeName, limit, windowMinutes } = options;
+  const { routeName, limit, windowMinutes } = options;
 
-	return createMiddleware<AppEnv>(async (c, next) => {
-		const ip = c.req.header('cf-connecting-ip');
-		// Real Cloudflare edge always sets this header -- its absence means the request never passed
-		// through Cloudflare (local `wrangler dev`, or a test calling the Worker's fetch export
-		// directly without one). Skipping in that case only affects local/dev; anything reaching
-		// production always has a real `cf-connecting-ip`.
-		if (!ip) return next();
-		const key = `${routeName}:${ip}`;
-		const db = createDb(c.env.DB);
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const ip = c.req.header('cf-connecting-ip');
+    // Real Cloudflare edge always sets this header -- its absence means the request never passed
+    // through Cloudflare (local `wrangler dev`, or a test calling the Worker's fetch export
+    // directly without one). Skipping in that case only affects local/dev; anything reaching
+    // production always has a real `cf-connecting-ip`.
+    if (!ip) return next();
+    const key = `${routeName}:${ip}`;
+    const db = createDb(c.env.DB);
 
-		// One guarded INSERT: the count and the write run as a single D1 statement, so concurrent
-		// requests can't all read the same pre-write count and all pass (see `reserveDailyPick`).
-		const windowStart = Date.now() - windowMinutes * 60_000;
-		const result = await db.run(sql`
+    // One guarded INSERT: the count and the write run as a single D1 statement, so concurrent
+    // requests can't all read the same pre-write count and all pass (see `reserveDailyPick`).
+    const windowStart = Date.now() - windowMinutes * 60_000;
+    const result = await db.run(sql`
 			insert into rate_limit_hits (id, key, created_at)
 			select ${newId('ratelimit')}, ${key}, ${Date.now()}
 			where (
@@ -48,19 +48,19 @@ export const ipRateLimit = (options: IpRateLimitOptions) => {
 			) < ${limit}
 		`);
 
-		if (result.meta.changes === 0) {
-			c.header('Retry-After', String(windowMinutes * 60));
-			return c.json(
-				{
-					error: 'Too many requests',
-					details: [
-						`Limit is ${limit} per ${windowMinutes} minutes -- try again shortly`,
-					],
-				},
-				429
-			);
-		}
+    if (result.meta.changes === 0) {
+      c.header('Retry-After', String(windowMinutes * 60));
+      return c.json(
+        {
+          error: 'Too many requests',
+          details: [
+            `Limit is ${limit} per ${windowMinutes} minutes -- try again shortly`,
+          ],
+        },
+        429
+      );
+    }
 
-		return next();
-	});
+    return next();
+  });
 };
