@@ -1,0 +1,5 @@
+# Mechanical reformatting commits, skipped by `git blame`.
+# Use with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: reformat services/api to 2-space indentation (#165)
+f127e48ecaeb87e07f407afc30ec6ff62acdec4c
