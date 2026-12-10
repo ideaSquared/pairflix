@@ -20,8 +20,8 @@
     "lint:fix": "turbo run lint -- --fix && pnpm lint:root --fix",
     "lint:root": "oxlint --report-unused-disable-directives-severity=error *.js *.mjs",
     "type-check": "turbo run type-check",
-    "format": "prettier --cache --write \"**/*.{ts,tsx,js,mjs,jsx,json,md}\" --ignore-path .prettierignore",
-    "format:check": "prettier --cache --check \"**/*.{ts,tsx,js,mjs,jsx,json,md}\" --ignore-path .prettierignore",
+    "format": "prettier --cache --write \"**/*.{ts,tsx,js,mjs,jsx,json,jsonc,md,yml,yaml,css}\" --ignore-path .prettierignore",
+    "format:check": "prettier --cache --check \"**/*.{ts,tsx,js,mjs,jsx,json,jsonc,md,yml,yaml,css}\" --ignore-path .prettierignore",
     "clean": "turbo run clean && rimraf node_modules"
   },
   "devDependencies": {

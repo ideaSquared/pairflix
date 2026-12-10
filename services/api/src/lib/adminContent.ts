@@ -18,196 +18,196 @@ import { and, asc, count, desc, eq, like, sql } from 'drizzle-orm';
  */
 
 export type AdminContentSummary = {
-	id: string;
-	title: string;
-	type: 'movie' | 'show' | 'episode';
-	status: 'active' | 'pending' | 'flagged' | 'removed';
-	reportedCount: number;
-	removalReason: string | null;
-	createdAt: Date;
-	updatedAt: Date;
+  id: string;
+  title: string;
+  type: 'movie' | 'show' | 'episode';
+  status: 'active' | 'pending' | 'flagged' | 'removed';
+  reportedCount: number;
+  removalReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 const contentSummaryColumns = {
-	id: content.id,
-	title: content.title,
-	type: content.type,
-	status: content.status,
-	reportedCount: content.reportedCount,
-	removalReason: content.removalReason,
-	createdAt: content.createdAt,
-	updatedAt: content.updatedAt,
+  id: content.id,
+  title: content.title,
+  type: content.type,
+  status: content.status,
+  reportedCount: content.reportedCount,
+  removalReason: content.removalReason,
+  createdAt: content.createdAt,
+  updatedAt: content.updatedAt,
 };
 
 const contentSortColumns = {
-	reportedCount: content.reportedCount,
-	createdAt: content.createdAt,
-	title: content.title,
+  reportedCount: content.reportedCount,
+  createdAt: content.createdAt,
+  title: content.title,
 };
 
 export const listContent = async (
-	db: Database,
-	opts: {
-		page?: number;
-		limit?: number;
-		search?: string;
-		type?: 'movie' | 'show' | 'episode';
-		status?: AdminContentSummary['status'];
-		sortBy?: 'reportedCount' | 'createdAt' | 'title';
-		sortOrder?: 'asc' | 'desc';
-	}
+  db: Database,
+  opts: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    type?: 'movie' | 'show' | 'episode';
+    status?: AdminContentSummary['status'];
+    sortBy?: 'reportedCount' | 'createdAt' | 'title';
+    sortOrder?: 'asc' | 'desc';
+  }
 ): Promise<{
-	data: AdminContentSummary[];
-	pagination: {
-		page: number;
-		limit: number;
-		total: number;
-		totalPages: number;
-	};
+  data: AdminContentSummary[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 }> => {
-	const page = opts.page ?? 1;
-	const limit = opts.limit ?? 20;
-	const sortColumn = contentSortColumns[opts.sortBy ?? 'reportedCount'];
-	const orderFn = opts.sortOrder === 'asc' ? asc : desc;
+  const page = opts.page ?? 1;
+  const limit = opts.limit ?? 20;
+  const sortColumn = contentSortColumns[opts.sortBy ?? 'reportedCount'];
+  const orderFn = opts.sortOrder === 'asc' ? asc : desc;
 
-	const where = and(
-		opts.search ? like(content.title, `%${opts.search}%`) : undefined,
-		opts.type ? eq(content.type, opts.type) : undefined,
-		opts.status ? eq(content.status, opts.status) : undefined
-	);
+  const where = and(
+    opts.search ? like(content.title, `%${opts.search}%`) : undefined,
+    opts.type ? eq(content.type, opts.type) : undefined,
+    opts.status ? eq(content.status, opts.status) : undefined
+  );
 
-	const [rows, totalRow] = await Promise.all([
-		db
-			.select(contentSummaryColumns)
-			.from(content)
-			.where(where)
-			.orderBy(orderFn(sortColumn))
-			.limit(limit)
-			.offset((page - 1) * limit),
-		db.select({ total: count() }).from(content).where(where).get(),
-	]);
+  const [rows, totalRow] = await Promise.all([
+    db
+      .select(contentSummaryColumns)
+      .from(content)
+      .where(where)
+      .orderBy(orderFn(sortColumn))
+      .limit(limit)
+      .offset((page - 1) * limit),
+    db.select({ total: count() }).from(content).where(where).get(),
+  ]);
 
-	const total = totalRow?.total ?? 0;
-	return {
-		data: rows,
-		pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-	};
+  const total = totalRow?.total ?? 0;
+  return {
+    data: rows,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  };
 };
 
 export type ContentReportWithReporter = {
-	id: string;
-	reason: string;
-	details: string | null;
-	status: 'pending' | 'dismissed' | 'resolved';
-	createdAt: Date;
-	updatedAt: Date;
-	reporterUsername: string;
+  id: string;
+  reason: string;
+  details: string | null;
+  status: 'pending' | 'dismissed' | 'resolved';
+  createdAt: Date;
+  updatedAt: Date;
+  reporterUsername: string;
 };
 
 export const getContentReports = async (
-	db: Database,
-	contentId: string
+  db: Database,
+  contentId: string
 ): Promise<ContentReportWithReporter[]> => {
-	const rows = await db
-		.select({
-			id: contentReports.id,
-			reason: contentReports.reason,
-			details: contentReports.details,
-			status: contentReports.status,
-			createdAt: contentReports.createdAt,
-			updatedAt: contentReports.updatedAt,
-			reporterUsername: users.username,
-		})
-		.from(contentReports)
-		.innerJoin(users, eq(contentReports.userId, users.id))
-		.where(eq(contentReports.contentId, contentId))
-		.orderBy(desc(contentReports.createdAt));
-	return rows;
+  const rows = await db
+    .select({
+      id: contentReports.id,
+      reason: contentReports.reason,
+      details: contentReports.details,
+      status: contentReports.status,
+      createdAt: contentReports.createdAt,
+      updatedAt: contentReports.updatedAt,
+      reporterUsername: users.username,
+    })
+    .from(contentReports)
+    .innerJoin(users, eq(contentReports.userId, users.id))
+    .where(eq(contentReports.contentId, contentId))
+    .orderBy(desc(contentReports.createdAt));
+  return rows;
 };
 
 export const updateContent = async (
-	db: Database,
-	contentId: string,
-	input: Partial<{ title: string; status: AdminContentSummary['status'] }>
+  db: Database,
+  contentId: string,
+  input: Partial<{ title: string; status: AdminContentSummary['status'] }>
 ): Promise<AdminContentSummary | null> => {
-	const updated = await db
-		.update(content)
-		.set({ ...input, updatedAt: new Date() })
-		.where(eq(content.id, contentId))
-		.returning(contentSummaryColumns)
-		.get();
-	return updated ?? null;
+  const updated = await db
+    .update(content)
+    .set({ ...input, updatedAt: new Date() })
+    .where(eq(content.id, contentId))
+    .returning(contentSummaryColumns)
+    .get();
+  return updated ?? null;
 };
 
 export const flagContent = async (
-	db: Database,
-	contentId: string
+  db: Database,
+  contentId: string
 ): Promise<AdminContentSummary | null> => {
-	const updated = await db
-		.update(content)
-		.set({ status: 'flagged', updatedAt: new Date() })
-		.where(eq(content.id, contentId))
-		.returning(contentSummaryColumns)
-		.get();
-	return updated ?? null;
+  const updated = await db
+    .update(content)
+    .set({ status: 'flagged', updatedAt: new Date() })
+    .where(eq(content.id, contentId))
+    .returning(contentSummaryColumns)
+    .get();
+  return updated ?? null;
 };
 
 export const approveContent = async (
-	db: Database,
-	contentId: string
+  db: Database,
+  contentId: string
 ): Promise<AdminContentSummary | null> => {
-	const updated = await db
-		.update(content)
-		.set({ status: 'active', updatedAt: new Date() })
-		.where(eq(content.id, contentId))
-		.returning(contentSummaryColumns)
-		.get();
-	return updated ?? null;
+  const updated = await db
+    .update(content)
+    .set({ status: 'active', updatedAt: new Date() })
+    .where(eq(content.id, contentId))
+    .returning(contentSummaryColumns)
+    .get();
+  return updated ?? null;
 };
 
 export const removeContent = async (
-	db: Database,
-	contentId: string,
-	reason?: string
+  db: Database,
+  contentId: string,
+  reason?: string
 ): Promise<AdminContentSummary | null> => {
-	const updated = await db
-		.update(content)
-		.set({
-			status: 'removed',
-			removalReason: reason ?? null,
-			updatedAt: new Date(),
-		})
-		.where(eq(content.id, contentId))
-		.returning(contentSummaryColumns)
-		.get();
-	return updated ?? null;
+  const updated = await db
+    .update(content)
+    .set({
+      status: 'removed',
+      removalReason: reason ?? null,
+      updatedAt: new Date(),
+    })
+    .where(eq(content.id, contentId))
+    .returning(contentSummaryColumns)
+    .get();
+  return updated ?? null;
 };
 
 export const dismissReport = async (
-	db: Database,
-	reportId: string
+  db: Database,
+  reportId: string
 ): Promise<{ id: string; status: 'dismissed' } | null> => {
-	const report = await db
-		.select({
-			contentId: contentReports.contentId,
-			status: contentReports.status,
-		})
-		.from(contentReports)
-		.where(eq(contentReports.id, reportId))
-		.get();
-	if (!report) return null;
+  const report = await db
+    .select({
+      contentId: contentReports.contentId,
+      status: contentReports.status,
+    })
+    .from(contentReports)
+    .where(eq(contentReports.id, reportId))
+    .get();
+  if (!report) return null;
 
-	await db
-		.update(contentReports)
-		.set({ status: 'dismissed', updatedAt: new Date() })
-		.where(eq(contentReports.id, reportId));
+  await db
+    .update(contentReports)
+    .set({ status: 'dismissed', updatedAt: new Date() })
+    .where(eq(contentReports.id, reportId));
 
-	if (report.status === 'pending') {
-		await db
-			.update(content)
-			.set({ reportedCount: sql`max(${content.reportedCount} - 1, 0)` })
-			.where(eq(content.id, report.contentId));
-	}
+  if (report.status === 'pending') {
+    await db
+      .update(content)
+      .set({ reportedCount: sql`max(${content.reportedCount} - 1, 0)` })
+      .where(eq(content.id, report.contentId));
+  }
 
-	return { id: reportId, status: 'dismissed' };
+  return { id: reportId, status: 'dismissed' };
 };
