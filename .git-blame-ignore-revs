@@ -2,4 +2,4 @@
 # Use with: git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 # style: reformat services/api to 2-space indentation (#165)
-f127e48ecaeb87e07f407afc30ec6ff62acdec4c
+b39b22fba79f426a7db14843f004ee554eb85e1a
