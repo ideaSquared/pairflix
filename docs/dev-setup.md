@@ -5,8 +5,8 @@
 
 ## Prerequisites
 
-- **Node 24** (`>=24 <25`; pinned via `.nvmrc` / `.tool-versions`, added in the P1 restructure)
-- **pnpm 10** (`corepack enable && corepack prepare pnpm@latest --activate`)
+- **Node 24** (`>=24 <25`; `.nvmrc` pins the exact version CI uses, currently 24.24.0)
+- **pnpm 12** (`corepack enable`; `packageManager` in `package.json` pins the exact version)
 - **Wrangler** — installed per-workspace as a dev dependency; run via `pnpm exec wrangler` or the
   package scripts. No global install needed.
 - A **TMDb API key**, and (for the premium re-rank) an **Anthropic API key**
