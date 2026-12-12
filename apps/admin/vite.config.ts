@@ -46,9 +46,6 @@ export default defineConfig({
       ),
     },
   },
-  optimizeDeps: {
-    include: ['@radix-ui/react-dropdown-menu', '@radix-ui/react-tooltip'],
-  },
   server: {
     port: 5174, // Using a different port than the main frontend
     proxy: {

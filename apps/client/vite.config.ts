@@ -38,9 +38,6 @@ export default defineConfig({
       },
     },
   },
-  optimizeDeps: {
-    include: ['@radix-ui/react-dropdown-menu', '@radix-ui/react-tooltip'],
-  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

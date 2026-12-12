@@ -32,8 +32,8 @@ export default defineConfig({
     lib: {
       entry: resolve(__dirname, 'src/index.ts'),
       name: 'PairflixComponents',
-      formats: ['es', 'cjs'],
-      fileName: format => `index.${format === 'es' ? 'js' : 'cjs'}`,
+      formats: ['es'],
+      fileName: () => 'index.js',
     },
     cssCodeSplit: false,
     rollupOptions: {
@@ -52,11 +52,6 @@ export default defineConfig({
             '@tanstack/react-query': 'ReactQuery',
             'react-router-dom': 'ReactRouterDOM',
           },
-        },
-        {
-          format: 'cjs',
-          exports: 'named',
-          interop: 'auto',
         },
       ],
     },
