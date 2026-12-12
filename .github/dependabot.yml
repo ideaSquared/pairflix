@@ -1,11 +1,10 @@
-# Only security updates: open-pull-requests-limit 0 disables version updates; routine bumps are done by hand.
+# Version updates run monthly in grouped minor/patch PRs; majors come as their own PRs. Security updates are a separate repo setting and are not limited by this schedule.
 version: 2
 updates:
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:
-      interval: 'weekly'
-    open-pull-requests-limit: 0
+      interval: 'monthly'
     commit-message:
       prefix: 'chore(deps)'
     cooldown:
@@ -20,8 +19,7 @@ updates:
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
-      interval: 'weekly'
-    open-pull-requests-limit: 0
+      interval: 'monthly'
     commit-message:
       prefix: 'chore(deps)'
     cooldown:
