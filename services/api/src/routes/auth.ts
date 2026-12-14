@@ -417,16 +417,25 @@ authRoutes.post(
         ? { email: row.newEmail, emailVerified: true }
         : { emailVerified: true };
 
-    const verified = await db
+    const updateUser = db
       .update(users)
       .set(updates)
       .where(eq(users.id, row.userId))
-      .returning({ id: users.id, email: users.email })
-      .get();
-    await db
+      .returning({ id: users.id, email: users.email });
+    const consumeToken = db
       .update(authTokens)
       .set({ consumedAt: new Date() })
       .where(eq(authTokens.id, row.id));
+    // A changed address also retires reset and email-change links sent before the change.
+    const [updatedRows] =
+      row.purpose === 'change_email'
+        ? await db.batch([
+            updateUser,
+            consumeToken,
+            invalidateRecoveryTokens(db, row.userId),
+          ])
+        : await db.batch([updateUser, consumeToken]);
+    const verified = updatedRows[0];
     if (verified) {
       await auditInfo(db, 'Email verified', 'auth', {
         userId: verified.id,

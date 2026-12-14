@@ -181,6 +181,33 @@ describe('POST /api/auth/verify-email', () => {
     const second = await postJson('/api/auth/verify-email', { token });
     expect(second.status).toBe(400);
   });
+
+  it('confirming an email change retires a reset link sent to the old address', async () => {
+    const email = uniqueEmail();
+    const newEmail = uniqueEmail();
+    const { userId, cookies } = await createLoggedInUser(email);
+    const resetToken = await forgotPasswordAndCaptureToken(email);
+    const requested = await postJson(
+      '/api/me/email',
+      { email: newEmail, password: 'Str0ngPass123' },
+      cookies
+    );
+    expect(requested.status).toBe(200);
+    const changeToken = await getLatestAuthToken(userId, 'change_email');
+
+    const confirmed = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(confirmed.status).toBe(200);
+
+    const reset = await postJson('/api/auth/reset-password', {
+      token: resetToken,
+      password: 'NewStr0ngPass456',
+    });
+    expect(reset.status).toBe(400);
+    const login = await loginUser(newEmail, 'Str0ngPass123');
+    expect(login.status).toBe(200);
+  });
 });
 
 describe('POST /api/auth/login', () => {
