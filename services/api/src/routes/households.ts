@@ -9,6 +9,7 @@ import {
   PickEventStatsQuerySchema,
   PickRequestSchema,
   ProviderLaunchRequestSchema,
+  TmdbIdParamSchema,
   type Mood,
   type PickRequest,
 } from '@pairflix/lib.validation';
@@ -55,6 +56,7 @@ import {
   requireHouseholdMember,
   requireHouseholdOwner,
 } from '../middleware/household';
+import { validate } from '../middleware/validate';
 import type { AppEnv } from '../types';
 import { log } from '../lib/log';
 
@@ -85,59 +87,46 @@ householdsRoutes.get('/', async c => {
   return c.json({ households });
 });
 
-householdsRoutes.post('/', async c => {
-  const userId = c.get('userId') as string;
-  const parsed = CreateHouseholdRequestSchema.safeParse(
-    await c.req.json().catch(() => null)
-  );
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: 'Invalid input',
-        details: parsed.error.issues.map(i => i.message),
-      },
-      400
-    );
+householdsRoutes.post(
+  '/',
+  validate('json', CreateHouseholdRequestSchema),
+  async c => {
+    const userId = c.get('userId') as string;
+    const input = c.req.valid('json');
+    const db = createDb(c.env.DB);
+    const ownedCount = await countOwnedHouseholds(db, userId);
+    if (ownedCount >= MAX_OWNED_HOUSEHOLDS) {
+      return c.json(
+        {
+          error: 'household_limit_reached',
+          details: [`You can own at most ${MAX_OWNED_HOUSEHOLDS} households`],
+        },
+        403
+      );
+    }
+    const household = await createForOwner(db, userId, input.name || null);
+    return c.json({ household }, 201);
   }
-  const db = createDb(c.env.DB);
-  const ownedCount = await countOwnedHouseholds(db, userId);
-  if (ownedCount >= MAX_OWNED_HOUSEHOLDS) {
-    return c.json(
-      {
-        error: 'household_limit_reached',
-        details: [`You can own at most ${MAX_OWNED_HOUSEHOLDS} households`],
-      },
-      403
-    );
-  }
-  const household = await createForOwner(db, userId, parsed.data.name || null);
-  return c.json({ household }, 201);
-});
+);
 
-householdsRoutes.post('/:id/invites', requireHouseholdOwner, async c => {
-  const householdId = c.req.param('id');
-  const userId = c.get('userId') as string;
-  const parsed = CreateInviteRequestSchema.safeParse(
-    await c.req.json().catch(() => null)
-  );
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: 'Invalid input',
-        details: parsed.error.issues.map(i => i.message),
-      },
-      400
+householdsRoutes.post(
+  '/:id/invites',
+  requireHouseholdOwner,
+  validate('json', CreateInviteRequestSchema),
+  async c => {
+    const householdId = c.req.param('id');
+    const userId = c.get('userId') as string;
+    const input = c.req.valid('json');
+    const db = createDb(c.env.DB);
+    const invite = await createInvite(
+      db,
+      householdId,
+      userId,
+      input.email ?? null
     );
+    return c.json({ invite }, 201);
   }
-  const db = createDb(c.env.DB);
-  const invite = await createInvite(
-    db,
-    householdId,
-    userId,
-    parsed.data.email ?? null
-  );
-  return c.json({ invite }, 201);
-});
+);
 
 householdsRoutes.post('/invites/:token/accept', async c => {
   const userId = c.get('userId') as string;
@@ -159,26 +148,16 @@ householdsRoutes.post(
   requireHouseholdMember,
   enforceRegionLock,
   enforcePickQuota,
+  validate('json', PickRequestSchema),
   async c => {
     const householdId = c.req.param('id');
     const userId = c.get('userId') as string;
-    const parsed = PickRequestSchema.safeParse(
-      await c.req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: 'Invalid input',
-          details: parsed.error.issues.map(i => i.message),
-        },
-        400
-      );
-    }
+    const input = c.req.valid('json');
 
     // Free-tier households get their region silently overridden -- see enforceRegionLock.
     const entitlements = c.get('entitlements');
     const request: PickRequest = {
-      ...parsed.data,
+      ...input,
       ...(entitlements?.regionLock ? { region: entitlements.regionLock } : {}),
     };
 
@@ -215,26 +194,13 @@ householdsRoutes.post(
 householdsRoutes.post(
   '/:id/picks/:tmdbId/commit',
   requireHouseholdMember,
+  validate('param', TmdbIdParamSchema),
+  validate('json', CommitPickRequestSchema),
   async c => {
     const householdId = c.req.param('id');
     const userId = c.get('userId') as string;
-    const tmdbId = Number.parseInt(c.req.param('tmdbId'), 10);
-    if (Number.isNaN(tmdbId)) {
-      return c.json({ error: 'Invalid tmdbId' }, 400);
-    }
-
-    const parsed = CommitPickRequestSchema.safeParse(
-      await c.req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: 'Invalid input',
-          details: parsed.error.issues.map(i => i.message),
-        },
-        400
-      );
-    }
+    const { tmdbId } = c.req.valid('param');
+    const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
     const result = await commitPick(
@@ -243,7 +209,7 @@ householdsRoutes.post(
       householdId,
       userId,
       tmdbId,
-      parsed.data
+      input
     );
     return c.json({ recorded: true, id: result.id }, 201);
   }
@@ -253,28 +219,20 @@ householdsRoutes.get(
   '/:id/history',
   requireHouseholdMember,
   enforceRegionLock,
+  validate('query', HistoryQuerySchema),
   async c => {
     const householdId = c.req.param('id');
-    const parsed = HistoryQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: 'Invalid input',
-          details: parsed.error.issues.map(i => i.message),
-        },
-        400
-      );
-    }
+    const input = c.req.valid('query');
 
     const entitlements = c.get('entitlements');
-    const region = entitlements?.regionLock ?? parsed.data.region ?? 'GB';
+    const region = entitlements?.regionLock ?? input.region ?? 'GB';
 
     const db = createDb(c.env.DB);
     const result = await listHistory(
       db,
       householdId,
-      parsed.data.page,
-      parsed.data.limit,
+      input.page,
+      input.limit,
       region
     );
     return c.json(result);
@@ -285,21 +243,11 @@ householdsRoutes.patch(
   '/:id/history/:watchedId',
   requireHouseholdMember,
   enforceRegionLock,
+  validate('json', HistoryPatchRequestSchema),
   async c => {
     const householdId = c.req.param('id');
     const watchedId = c.req.param('watchedId');
-    const parsed = HistoryPatchRequestSchema.safeParse(
-      await c.req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: 'Invalid input',
-          details: parsed.error.issues.map(i => i.message),
-        },
-        400
-      );
-    }
+    const input = c.req.valid('json');
 
     const entitlements = c.get('entitlements');
     const region = entitlements?.regionLock ?? 'GB';
@@ -309,12 +257,12 @@ householdsRoutes.patch(
       db,
       householdId,
       watchedId,
-      parsed.data.enjoyed,
+      input.enjoyed,
       region
     );
     if (!entry) return c.json({ error: 'Not found' }, 404);
 
-    if (parsed.data.enjoyed !== null) {
+    if (input.enjoyed !== null) {
       c.executionCtx.waitUntil(
         recomputeTasteFromRating(
           c.env,
@@ -322,7 +270,7 @@ householdsRoutes.patch(
           householdId,
           entry.tmdbId,
           entry.mediaType,
-          parsed.data.enjoyed,
+          input.enjoyed,
           // entry.moodAtPick only ever comes from a validated MoodSchema value written at
           // commit time (CommitPickRequestSchema.mood) -- the column itself is unconstrained
           // text so the type here is widened, but every writer already narrowed it.
@@ -340,29 +288,16 @@ householdsRoutes.post(
   '/:id/picks/:tmdbId/launch',
   requireHouseholdMember,
   enforceRegionLock,
+  validate('param', TmdbIdParamSchema),
+  validate('json', ProviderLaunchRequestSchema),
   async c => {
     const householdId = c.req.param('id');
     const userId = c.get('userId') as string;
-    const tmdbId = Number.parseInt(c.req.param('tmdbId'), 10);
-    if (Number.isNaN(tmdbId)) {
-      return c.json({ error: 'Invalid tmdbId' }, 400);
-    }
-
-    const parsed = ProviderLaunchRequestSchema.safeParse(
-      await c.req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: 'Invalid input',
-          details: parsed.error.issues.map(i => i.message),
-        },
-        400
-      );
-    }
+    const { tmdbId } = c.req.valid('param');
+    const input = c.req.valid('json');
 
     const entitlements = c.get('entitlements');
-    const region = entitlements?.regionLock ?? parsed.data.region ?? 'GB';
+    const region = entitlements?.regionLock ?? input.region ?? 'GB';
 
     const db = createDb(c.env.DB);
     try {
@@ -370,8 +305,8 @@ householdsRoutes.post(
         c.env,
         db,
         tmdbId,
-        parsed.data.mediaType,
-        parsed.data.providerSlug,
+        input.mediaType,
+        input.providerSlug,
         region
       );
       c.executionCtx.waitUntil(
@@ -379,9 +314,9 @@ householdsRoutes.post(
           householdId,
           userId,
           tmdbId,
-          mediaType: parsed.data.mediaType,
+          mediaType: input.mediaType,
           kind: 'provider_launched',
-          providerSlug: parsed.data.providerSlug,
+          providerSlug: input.providerSlug,
           region,
         }).catch(err => {
           log.warn('provider launch event record failed', { householdId }, err);
@@ -397,57 +332,39 @@ householdsRoutes.post(
   }
 );
 
-householdsRoutes.post('/:id/pick-events', requireHouseholdMember, async c => {
-  const householdId = c.req.param('id');
-  const userId = c.get('userId') as string;
-  const parsed = PickEventRequestSchema.safeParse(
-    await c.req.json().catch(() => null)
-  );
-  if (!parsed.success) {
-    return c.json(
-      {
-        error: 'Invalid input',
-        details: parsed.error.issues.map(i => i.message),
-      },
-      400
-    );
-  }
+householdsRoutes.post(
+  '/:id/pick-events',
+  requireHouseholdMember,
+  validate('json', PickEventRequestSchema),
+  async c => {
+    const householdId = c.req.param('id');
+    const userId = c.get('userId') as string;
+    const input = c.req.valid('json');
 
-  const db = createDb(c.env.DB);
-  const result = await recordPickEvent(db, {
-    householdId,
-    userId,
-    tmdbId: parsed.data.tmdbId,
-    mediaType: parsed.data.mediaType,
-    kind: parsed.data.kind,
-    mood: parsed.data.mood,
-    minutesBudget: parsed.data.minutesBudget,
-  });
-  return c.json({ recorded: true, id: result.id }, 201);
-});
+    const db = createDb(c.env.DB);
+    const result = await recordPickEvent(db, {
+      householdId,
+      userId,
+      tmdbId: input.tmdbId,
+      mediaType: input.mediaType,
+      kind: input.kind,
+      mood: input.mood,
+      minutesBudget: input.minutesBudget,
+    });
+    return c.json({ recorded: true, id: result.id }, 201);
+  }
+);
 
 householdsRoutes.get(
   '/:id/pick-events/stats',
   requireHouseholdMember,
+  validate('query', PickEventStatsQuerySchema),
   async c => {
     const householdId = c.req.param('id');
-    const parsed = PickEventStatsQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: 'Invalid input',
-          details: parsed.error.issues.map(i => i.message),
-        },
-        400
-      );
-    }
+    const input = c.req.valid('query');
 
     const db = createDb(c.env.DB);
-    const stats = await getPickEventStats(
-      db,
-      householdId,
-      parsed.data.windowDays
-    );
+    const stats = await getPickEventStats(db, householdId, input.windowDays);
     return c.json(stats);
   }
 );
