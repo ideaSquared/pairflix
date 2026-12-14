@@ -71,6 +71,12 @@ export const ProviderLaunchRequestSchema = z.object({
 });
 export type ProviderLaunchRequest = z.infer<typeof ProviderLaunchRequestSchema>;
 
+/** Path params of the `/:id/picks/:tmdbId/*` routes. */
+export const TmdbIdParamSchema = z.object({
+  tmdbId: z.coerce.number().int().positive(),
+});
+export type TmdbIdParam = z.infer<typeof TmdbIdParamSchema>;
+
 /** `kind` excludes 'proposed'/'accepted' (already recorded automatically by the pick and commit
  * routes) and 'provider_launched' (only recordable via the TMDb-verified launch endpoint, which
  * records it itself) -- this generic endpoint is for the funnel outcomes that have no other
