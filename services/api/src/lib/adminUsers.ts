@@ -11,6 +11,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { invalidateRecoveryTokens } from './authTokens';
 import { hashPassword, hashToken } from './crypto';
 import { isUniqueConstraintViolation } from './dbErrors';
 import { newId, randomToken } from './id';
@@ -282,16 +283,18 @@ export const resetPassword = async (
   userId: string
 ): Promise<{ newPassword: string } | null> => {
   const newPassword = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
-  const updated = await db
-    .update(users)
-    .set({
-      passwordHash: await hashPassword(newPassword),
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, userId))
-    .returning({ id: users.id })
-    .get();
-  if (!updated) return null;
+  const [updatedRows] = await db.batch([
+    db
+      .update(users)
+      .set({
+        passwordHash: await hashPassword(newPassword),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id }),
+    invalidateRecoveryTokens(db, userId),
+  ]);
+  if (!updatedRows[0]) return null;
   await revokeAllSessions(db, userId);
   return { newPassword };
 };

@@ -7,6 +7,7 @@ import {
   callApp,
   createLoggedInAdmin,
   createLoggedInUser,
+  getLatestAuthToken,
   loginUser,
   postJson,
   promoteToAdmin,
@@ -364,6 +365,38 @@ describe('admin routes -- user management', () => {
 
     const after = await callApp('/api/households', { cookies: targetCookies });
     expect(after.status).toBe(401);
+  });
+
+  it('reset-password retires the target outstanding email-change link', async () => {
+    const { cookies: adminCookies } = await createLoggedInAdmin(uniqueEmail());
+    const targetEmail = uniqueEmail();
+    const { userId, cookies: targetCookies } =
+      await createLoggedInUser(targetEmail);
+    const requested = await postJson(
+      '/api/me/email',
+      { email: uniqueEmail(), password: 'Str0ngPass123' },
+      targetCookies
+    );
+    expect(requested.status).toBe(200);
+    const changeToken = await getLatestAuthToken(userId, 'change_email');
+
+    const reset = await postJson(
+      `/api/admin/users/${userId}/reset-password`,
+      { sendEmail: false },
+      adminCookies
+    );
+    expect(reset.status).toBe(200);
+
+    const confirmed = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(confirmed.status).toBe(400);
+    const email = await env.DB.prepare(
+      'SELECT email FROM users WHERE user_id = ?1'
+    )
+      .bind(userId)
+      .first<{ email: string }>();
+    expect(email?.email).toBe(targetEmail);
   });
 
   it('a second force-password-reset invalidates the first emailed link', async () => {
