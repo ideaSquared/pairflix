@@ -1,5 +1,6 @@
 import type { Database } from '@pairflix/db';
 import type { Bindings } from '../types';
+import { NotFoundError } from './errors';
 import { getCachedProviders } from './providers';
 
 /**
@@ -12,9 +13,9 @@ import { getCachedProviders } from './providers';
 const normalize = (value: string): string =>
   value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-export class ProviderNotAvailableError extends Error {
-  constructor(providerSlug: string, region: string) {
-    super(`Provider ${providerSlug} not available in ${region}`);
+export class ProviderNotAvailableError extends NotFoundError {
+  constructor() {
+    super('provider_not_available');
     this.name = 'ProviderNotAvailableError';
   }
 }
@@ -54,7 +55,7 @@ export const resolveProviderLaunch = async (
   });
 
   if (!match || !regional.link) {
-    throw new ProviderNotAvailableError(providerSlug, region);
+    throw new ProviderNotAvailableError();
   }
 
   return { url: regional.link, providerName: match.provider_name, region };

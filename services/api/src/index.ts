@@ -4,6 +4,7 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { rotateAuditLogsOnSchedule } from './lib/adminAuditLogs';
+import { HttpError } from './lib/errors';
 import { pruneExpiredData } from './lib/retention';
 import { sessionMiddlewareExceptOps } from './middleware/auth';
 import { csrfMiddleware, requireJsonBody } from './middleware/csrf';
@@ -62,24 +63,26 @@ app.route('/api/demo', demoRoutes);
 app.route(OPS_BASE_PATH, opsRoutes);
 
 app.notFound(c => c.json({ error: 'Not found' }, 404));
-const isStatusError = (
-  error: unknown
-): error is Error & { statusCode: number } =>
-  error instanceof Error &&
-  'statusCode' in error &&
-  typeof error.statusCode === 'number' &&
+const isStatusError = (error: unknown): error is HttpError =>
+  error instanceof HttpError &&
   error.statusCode >= 400 &&
   error.statusCode <= 599;
 
 app.onError((error, c) => {
-  log.error('request failed', {}, error);
-  if (!isStatusError(error))
+  if (!isStatusError(error)) {
+    log.error('request failed', {}, error);
     return c.json({ error: 'Internal server error' }, 500);
+  }
   // Hono's status union has no runtime guard; the type guard above validated the 400-599 range.
   const status = error.statusCode as ContentfulStatusCode;
-  // A 4xx describes the caller's own request, so its message is safe to return. A 5xx describes
-  // our side (a missing API key, an upstream outage) and must not leak that detail.
-  if (status < 500) return c.json({ error: error.message }, status);
+  // A 4xx describes the caller's own request: expected, so warn rather than error, and its fixed
+  // message is safe to return. A 5xx describes our side (a missing API key, an upstream outage)
+  // and must not leak that detail.
+  if (status < 500) {
+    log.warn('request rejected', { status }, error);
+    return c.json({ error: error.message }, status);
+  }
+  log.error('request failed', { status }, error);
   return c.json(
     {
       error:

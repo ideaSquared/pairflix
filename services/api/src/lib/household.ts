@@ -6,6 +6,7 @@ import {
   type HouseholdInviteRow,
 } from '@pairflix/db';
 import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { GoneError } from './errors';
 import { newId, randomToken } from './id';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -153,7 +154,7 @@ export const createInvite = async (
   return { id, token, invitedEmail, expiresAt, acceptedAt: null };
 };
 
-export class InviteInvalidError extends Error {
+export class InviteInvalidError extends GoneError {
   constructor() {
     super('invite_invalid_or_expired');
     this.name = 'InviteInvalidError';

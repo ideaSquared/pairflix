@@ -27,7 +27,7 @@ import {
   startSession,
 } from '../lib/session';
 import { verifySecondFactor } from '../lib/two-factor';
-import { requireAuth } from '../middleware/auth';
+import { authedUserId, requireAuth } from '../middleware/auth';
 import { requireCsrfToken } from '../middleware/csrf';
 import { ipRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
@@ -447,7 +447,7 @@ authRoutes.post(
 );
 
 authRoutes.post('/verify-email/resend', requireAuth, async c => {
-  const userId = c.get('userId') as string;
+  const userId = authedUserId(c);
   const db = createDb(c.env.DB);
   const user = await db
     .select({
@@ -726,7 +726,7 @@ authRoutes.post('/bootstrap-admin', requireAuth, async c => {
     .get();
   if (existingAdmin) return c.json({ error: 'An admin already exists' }, 409);
 
-  const userId = c.get('userId') as string;
+  const userId = authedUserId(c);
   const updated = await db
     .update(users)
     .set({ role: 'admin' })

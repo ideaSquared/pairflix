@@ -35,8 +35,6 @@ import {
 import { getDashboardStats } from '../lib/adminDashboard';
 import { getSettings, updateSettings } from '../lib/adminSettings';
 import {
-  EmailTakenError,
-  UsernameTakenError,
   createUser,
   deleteUser,
   exportUsersCsv,
@@ -112,22 +110,12 @@ adminRoutes.post(
   async c => {
     const input = c.req.valid('json');
     const db = createDb(c.env.DB);
-    try {
-      const user = await createUser(db, input);
-      await auditInfo(db, 'Admin created user', 'admin', {
-        userId: user.id,
-        email: user.email,
-      });
-      return c.json(user, 201);
-    } catch (error) {
-      if (error instanceof EmailTakenError) {
-        return c.json({ error: 'email_taken' }, 409);
-      }
-      if (error instanceof UsernameTakenError) {
-        return c.json({ error: 'username_taken' }, 409);
-      }
-      throw error;
-    }
+    const user = await createUser(db, input);
+    await auditInfo(db, 'Admin created user', 'admin', {
+      userId: user.id,
+      email: user.email,
+    });
+    return c.json(user, 201);
   }
 );
 
@@ -155,23 +143,13 @@ adminRoutes.patch(
     const input = c.req.valid('json');
     const db = createDb(c.env.DB);
     const userId = c.req.param('userId');
-    try {
-      const user = await updateUser(db, userId, input);
-      if (!user) return c.json({ error: 'user_not_found' }, 404);
-      await auditInfo(db, 'Admin updated user', 'admin', {
-        userId,
-        changes: input,
-      });
-      return c.json(user);
-    } catch (error) {
-      if (error instanceof EmailTakenError) {
-        return c.json({ error: 'email_taken' }, 409);
-      }
-      if (error instanceof UsernameTakenError) {
-        return c.json({ error: 'username_taken' }, 409);
-      }
-      throw error;
-    }
+    const user = await updateUser(db, userId, input);
+    if (!user) return c.json({ error: 'user_not_found' }, 404);
+    await auditInfo(db, 'Admin updated user', 'admin', {
+      userId,
+      changes: input,
+    });
+    return c.json(user);
   }
 );
 

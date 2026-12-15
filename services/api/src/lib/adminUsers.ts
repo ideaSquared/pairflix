@@ -14,6 +14,7 @@ import {
 import { invalidateRecoveryTokens } from './authTokens';
 import { hashPassword, hashToken } from './crypto';
 import { isUniqueConstraintViolation } from './dbErrors';
+import { ConflictError } from './errors';
 import { newId, randomToken } from './id';
 import { FAILED_ATTEMPT_LIMIT, revokeAllSessions } from './session';
 
@@ -139,14 +140,14 @@ export const getUserById = async (
   return row ?? null;
 };
 
-export class EmailTakenError extends Error {
+export class EmailTakenError extends ConflictError {
   constructor() {
     super('email_taken');
     this.name = 'EmailTakenError';
   }
 }
 
-export class UsernameTakenError extends Error {
+export class UsernameTakenError extends ConflictError {
   constructor() {
     super('username_taken');
     this.name = 'UsernameTakenError';

@@ -31,7 +31,7 @@ import { randomToken } from '../lib/id';
 import { revokeOtherSessions } from '../lib/session';
 import { buildOnboardingDeck, submitOnboarding } from '../lib/tasteOnboarding';
 import { verifySecondFactor } from '../lib/two-factor';
-import { requireAuth } from '../middleware/auth';
+import { authedUserId, requireAuth } from '../middleware/auth';
 import { ipRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
 import type { AppEnv } from '../types';
@@ -53,7 +53,7 @@ export const meRoutes = new Hono<AppEnv>();
 meRoutes.use('*', requireAuth);
 
 meRoutes.post('/2fa/enroll', async c => {
-  const userId = c.get('userId') as string;
+  const userId = authedUserId(c);
   const sessionSecret = c.env.SESSION_SECRET;
   if (!sessionSecret) {
     return c.json({ error: 'Two-factor authentication is not available' }, 501);
@@ -88,7 +88,7 @@ meRoutes.post(
   totpVerifyRateLimit,
   validate('json', TotpVerifyRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const sessionSecret = c.env.SESSION_SECRET;
     if (!sessionSecret) {
       return c.json(
@@ -151,7 +151,7 @@ meRoutes.post(
   totpDisableRateLimit,
   validate('json', TotpDisableRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
@@ -192,7 +192,7 @@ meRoutes.patch(
   '/username',
   validate('json', UpdateUsernameRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
@@ -249,7 +249,7 @@ meRoutes.post(
   emailChangeRateLimit,
   validate('json', UpdateEmailRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
@@ -304,7 +304,7 @@ meRoutes.post(
   passwordChangeRateLimit,
   validate('json', UpdatePasswordRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
@@ -343,7 +343,7 @@ meRoutes.patch(
   '/preferences',
   validate('json', UpdatePreferencesRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
@@ -380,7 +380,7 @@ meRoutes.post(
   '/taste-onboarding',
   validate('json', TasteOnboardingRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);

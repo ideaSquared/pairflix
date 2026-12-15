@@ -13,6 +13,7 @@ import type {
 } from '@pairflix/lib.validation';
 import type { Bindings } from '../types';
 import { eraBucketForYear } from './eras';
+import { NotFoundError } from './errors';
 import { isLlmRerankEnabledForHousehold } from './featureFlags';
 import {
   GENRE_NAMES,
@@ -75,14 +76,14 @@ import { log } from './log';
  * `watchedTogether` (what signal, what decay) remains a follow-up, not decided here.
  */
 
-export class HouseholdNotFoundError extends Error {
+export class HouseholdNotFoundError extends NotFoundError {
   constructor() {
     super('household_not_found');
     this.name = 'HouseholdNotFoundError';
   }
 }
 
-export class NoCandidatesError extends Error {
+export class NoCandidatesError extends NotFoundError {
   constructor(message: string) {
     super(message);
     this.name = 'NoCandidatesError';
