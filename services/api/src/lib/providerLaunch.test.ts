@@ -148,6 +148,10 @@ describe('resolveProviderLaunch', () => {
       'GB'
     ).catch(e => e);
     expect(err).toBeInstanceOf(ProviderNotAvailableError);
-    expect((err as Error).message).toContain('GB');
+    // The app's onError returns a 4xx message to the caller, so it is a fixed code.
+    expect(err).toMatchObject({
+      message: 'provider_not_available',
+      statusCode: 404,
+    });
   });
 });

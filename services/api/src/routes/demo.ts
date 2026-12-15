@@ -1,6 +1,6 @@
 import { PickRequestSchema, type PickRequest } from '@pairflix/lib.validation';
 import { Hono } from 'hono';
-import { NoCandidatesError, pickForAnonymous } from '../lib/recommendation';
+import { pickForAnonymous } from '../lib/recommendation';
 import { ipRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
 import type { AppEnv } from '../types';
@@ -45,14 +45,7 @@ demoRoutes.post(
       ...(region ? { region } : {}),
     };
 
-    try {
-      const result = await pickForAnonymous(c.env, request);
-      return c.json(result);
-    } catch (error) {
-      if (error instanceof NoCandidatesError) {
-        return c.json({ error: error.message }, 404);
-      }
-      throw error;
-    }
+    const result = await pickForAnonymous(c.env, request);
+    return c.json(result);
   }
 );

@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { UnauthenticatedError } from '../lib/errors';
 import type { AppEnv } from '../types';
-import { sessionMiddlewareExceptOps } from './auth';
+import { authedUserId, sessionMiddlewareExceptOps } from './auth';
 
 // A D1 binding whose every query fails, standing in for a D1 outage.
 const failingDb = {
@@ -30,5 +31,22 @@ describe('session resolution', () => {
   it('still looks up the session cookie everywhere else', async () => {
     expect((await request('/api/households')).status).toBe(500);
     expect((await request('/api/opsx/catalog')).status).toBe(500);
+  });
+});
+
+describe('authedUserId', () => {
+  it('returns the id the session middleware resolved', () => {
+    expect(authedUserId({ get: () => 'user_1' })).toBe('user_1');
+  });
+
+  it('fails closed with a 401 error when no user is authenticated', () => {
+    const read = () => authedUserId({ get: () => null });
+    expect(read).toThrow(UnauthenticatedError);
+    expect(read).toThrow(
+      expect.objectContaining({
+        statusCode: 401,
+        message: 'Authentication required',
+      })
+    );
   });
 });

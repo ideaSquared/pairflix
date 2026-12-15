@@ -152,6 +152,7 @@ describe('admin routes -- user management', () => {
       cookies
     );
     expect(duplicate.status).toBe(409);
+    expect(duplicate.body).toEqual({ error: 'email_taken' });
   });
 
   it('lists, fetches, updates, and deletes a user', async () => {
@@ -200,6 +201,7 @@ describe('admin routes -- user management', () => {
       { method: 'PATCH' }
     );
     expect(result.status).toBe(409);
+    expect(result.body).toEqual({ error: 'email_taken' });
   });
 
   it('returns 409, not 500, updating a user to a username already taken by someone else', async () => {
@@ -217,6 +219,7 @@ describe('admin routes -- user management', () => {
       { method: 'PATCH' }
     );
     expect(result.status).toBe(409);
+    expect(result.body).toEqual({ error: 'username_taken' });
   });
 
   // 40 iterations x 2 concurrent requests is meaningfully more work than a typical test in this

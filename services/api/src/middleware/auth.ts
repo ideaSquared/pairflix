@@ -1,8 +1,10 @@
 import { createDb, sessions, users } from '@pairflix/db';
 import { eq } from 'drizzle-orm';
+import type { Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { hashToken } from '../lib/crypto';
+import { UnauthenticatedError } from '../lib/errors';
 import { isOpsPath } from '../ops/paths';
 import type { AppEnv } from '../types';
 
@@ -58,6 +60,15 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     return c.json({ error: 'Authentication required' }, 401);
   return next();
 });
+
+/** The authenticated user's id, for handlers behind `requireAuth`. Throws `UnauthenticatedError`
+ * (401) rather than returning null, so a handler gets a `string` without a cast and a route that
+ * forgot `requireAuth` still fails closed. */
+export const authedUserId = (c: Pick<Context<AppEnv>, 'get'>): string => {
+  const userId = c.get('userId');
+  if (!userId) throw new UnauthenticatedError();
+  return userId;
+};
 
 /**
  * Gate for admin endpoints -- 403s unless the authenticated user has `role: 'admin'` AND has TOTP

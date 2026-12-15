@@ -28,7 +28,6 @@ import {
 } from '../lib/entitlements';
 import { listHistory, setEnjoyed } from '../lib/history';
 import {
-  InviteInvalidError,
   acceptInvite,
   createForOwner,
   createInvite,
@@ -36,22 +35,14 @@ import {
 } from '../lib/household';
 import { recordPickEvent } from '../lib/pickEvents';
 import { getPickEventStats } from '../lib/pickEventStats';
-import {
-  ProviderNotAvailableError,
-  resolveProviderLaunch,
-} from '../lib/providerLaunch';
-import {
-  HouseholdNotFoundError,
-  NoCandidatesError,
-  commitPick,
-  pickForHousehold,
-} from '../lib/recommendation';
+import { resolveProviderLaunch } from '../lib/providerLaunch';
+import { commitPick, pickForHousehold } from '../lib/recommendation';
 import { recomputeTasteFromRating } from '../lib/tasteRecompute';
 import {
   enforcePickQuota,
   enforceRegionLock,
 } from '../middleware/entitlements';
-import { requireAuth } from '../middleware/auth';
+import { authedUserId, requireAuth } from '../middleware/auth';
 import {
   requireHouseholdMember,
   requireHouseholdOwner,
@@ -81,7 +72,7 @@ export const householdsRoutes = new Hono<AppEnv>();
 householdsRoutes.use('*', requireAuth);
 
 householdsRoutes.get('/', async c => {
-  const userId = c.get('userId') as string;
+  const userId = authedUserId(c);
   const db = createDb(c.env.DB);
   const households = await listForUser(db, userId);
   return c.json({ households });
@@ -91,7 +82,7 @@ householdsRoutes.post(
   '/',
   validate('json', CreateHouseholdRequestSchema),
   async c => {
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
     const db = createDb(c.env.DB);
     const ownedCount = await countOwnedHouseholds(db, userId);
@@ -115,7 +106,7 @@ householdsRoutes.post(
   validate('json', CreateInviteRequestSchema),
   async c => {
     const householdId = c.req.param('id');
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
     const db = createDb(c.env.DB);
     const invite = await createInvite(
@@ -129,18 +120,11 @@ householdsRoutes.post(
 );
 
 householdsRoutes.post('/invites/:token/accept', async c => {
-  const userId = c.get('userId') as string;
+  const userId = authedUserId(c);
   const token = c.req.param('token');
   const db = createDb(c.env.DB);
-  try {
-    const result = await acceptInvite(db, token, userId);
-    return c.json(result);
-  } catch (error) {
-    if (error instanceof InviteInvalidError) {
-      return c.json({ error: 'invite_invalid_or_expired' }, 410);
-    }
-    throw error;
-  }
+  const result = await acceptInvite(db, token, userId);
+  return c.json(result);
 });
 
 householdsRoutes.post(
@@ -151,7 +135,7 @@ householdsRoutes.post(
   validate('json', PickRequestSchema),
   async c => {
     const householdId = c.req.param('id');
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     // Free-tier households get their region silently overridden -- see enforceRegionLock.
@@ -162,32 +146,22 @@ householdsRoutes.post(
     };
 
     const db = createDb(c.env.DB);
-    try {
-      const result = await pickForHousehold(c.env, db, householdId, request);
-      c.executionCtx.waitUntil(
-        recordPickEvent(db, {
-          householdId,
-          userId,
-          tmdbId: result.pick.tmdbId,
-          mediaType: result.pick.mediaType,
-          kind: 'proposed',
-          mood: request.mood,
-          minutesBudget: request.minutes,
-          region: request.region ?? null,
-        }).catch(err => {
-          log.warn('proposed pick event record failed', { householdId }, err);
-        })
-      );
-      return c.json(result);
-    } catch (error) {
-      if (
-        error instanceof HouseholdNotFoundError ||
-        error instanceof NoCandidatesError
-      ) {
-        return c.json({ error: error.message }, 404);
-      }
-      throw error;
-    }
+    const result = await pickForHousehold(c.env, db, householdId, request);
+    c.executionCtx.waitUntil(
+      recordPickEvent(db, {
+        householdId,
+        userId,
+        tmdbId: result.pick.tmdbId,
+        mediaType: result.pick.mediaType,
+        kind: 'proposed',
+        mood: request.mood,
+        minutesBudget: request.minutes,
+        region: request.region ?? null,
+      }).catch(err => {
+        log.warn('proposed pick event record failed', { householdId }, err);
+      })
+    );
+    return c.json(result);
   }
 );
 
@@ -198,7 +172,7 @@ householdsRoutes.post(
   validate('json', CommitPickRequestSchema),
   async c => {
     const householdId = c.req.param('id');
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const { tmdbId } = c.req.valid('param');
     const input = c.req.valid('json');
 
@@ -292,7 +266,7 @@ householdsRoutes.post(
   validate('json', ProviderLaunchRequestSchema),
   async c => {
     const householdId = c.req.param('id');
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const { tmdbId } = c.req.valid('param');
     const input = c.req.valid('json');
 
@@ -300,35 +274,28 @@ householdsRoutes.post(
     const region = entitlements?.regionLock ?? input.region ?? 'GB';
 
     const db = createDb(c.env.DB);
-    try {
-      const resolved = await resolveProviderLaunch(
-        c.env,
-        db,
+    const resolved = await resolveProviderLaunch(
+      c.env,
+      db,
+      tmdbId,
+      input.mediaType,
+      input.providerSlug,
+      region
+    );
+    c.executionCtx.waitUntil(
+      recordPickEvent(db, {
+        householdId,
+        userId,
         tmdbId,
-        input.mediaType,
-        input.providerSlug,
-        region
-      );
-      c.executionCtx.waitUntil(
-        recordPickEvent(db, {
-          householdId,
-          userId,
-          tmdbId,
-          mediaType: input.mediaType,
-          kind: 'provider_launched',
-          providerSlug: input.providerSlug,
-          region,
-        }).catch(err => {
-          log.warn('provider launch event record failed', { householdId }, err);
-        })
-      );
-      return c.json(resolved);
-    } catch (error) {
-      if (error instanceof ProviderNotAvailableError) {
-        return c.json({ error: 'provider_not_available' }, 404);
-      }
-      throw error;
-    }
+        mediaType: input.mediaType,
+        kind: 'provider_launched',
+        providerSlug: input.providerSlug,
+        region,
+      }).catch(err => {
+        log.warn('provider launch event record failed', { householdId }, err);
+      })
+    );
+    return c.json(resolved);
   }
 );
 
@@ -338,7 +305,7 @@ householdsRoutes.post(
   validate('json', PickEventRequestSchema),
   async c => {
     const householdId = c.req.param('id');
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const input = c.req.valid('json');
 
     const db = createDb(c.env.DB);
@@ -381,7 +348,7 @@ householdsRoutes.post(
   requireHouseholdOwner,
   async c => {
     const householdId = c.req.param('id');
-    const userId = c.get('userId') as string;
+    const userId = authedUserId(c);
     const db = createDb(c.env.DB);
     const session = await startRealOrMockCheckout(
       c.env,

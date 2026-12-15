@@ -1,4 +1,5 @@
 import type { Bindings } from '../types';
+import { HttpError } from './errors';
 
 /**
  * TMDb client -- fetch-based (Workers-native, no SDK). Ported from the current Express
@@ -19,14 +20,12 @@ const REQUEST_TIMEOUT_MS = 6_000;
 // what actually keeps a busy pick path under the Workers subrequest cap (see recommendation.ts).
 const DISCOVER_CACHE_TTL_SECONDS = 60 * 60;
 
-/** Base class for every typed TMDb failure -- `statusCode` lets a caller (or a future Hono
- * `onError` translator) map it to a response without string-matching `message`. */
-export class TMDbError extends Error {
-  readonly statusCode: number;
+/** Base class for every typed TMDb failure -- its `statusCode` is what the app's `onError`
+ * responds with. */
+export class TMDbError extends HttpError {
   constructor(message: string, statusCode: number) {
-    super(message);
+    super(message, statusCode);
     this.name = 'TMDbError';
-    this.statusCode = statusCode;
   }
 }
 

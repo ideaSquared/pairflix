@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { createDb, settings, subscriptions } from '@pairflix/db';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAX_OWNED_HOUSEHOLDS } from '../lib/entitlements';
 import {
   callApp,
@@ -426,12 +426,22 @@ describe('household CRUD + invites', () => {
 
   it('rejects accepting an invalid or expired invite token', async () => {
     const { cookies } = await createLoggedInUser(uniqueEmail());
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await postJson(
       '/api/households/invites/not-a-real-token/accept',
       {},
       cookies
     );
+    const warned = warnSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    const errored = errorSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    warnSpy.mockRestore();
+    errorSpy.mockRestore();
     expect(result.status).toBe(410);
+    expect(result.body).toEqual({ error: 'invite_invalid_or_expired' });
+    // A caller's own bad request is expected traffic: logged at warn, not error.
+    expect(warned).toContain('request rejected');
+    expect(errored).not.toContain('request failed');
   });
 
   it('caps the number of households one user can own', async () => {
@@ -1526,6 +1536,7 @@ describe('POST /api/households/:id/picks/:tmdbId/launch', () => {
       cookies
     );
     expect(result.status).toBe(404);
+    expect(result.body).toEqual({ error: 'provider_not_available' });
   });
 });
 
