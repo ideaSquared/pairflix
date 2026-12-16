@@ -103,7 +103,7 @@ export type CancelSubscriptionResult =
 
 /** Mock-only cancellation -- flips the local row without touching Stripe. Once Stripe is
  * configured, this product's local `subscriptions` row is not the source of truth: only Stripe's
- * own webhook (routes/billing.ts) is allowed to move it to 'canceled', so a real subscriber is
+ * own webhook (lib/stripeWebhook.ts) is allowed to move it to 'canceled', so a real subscriber is
  * routed to `startPortalSession` instead, which cancels (or schedules cancellation of) the actual
  * Stripe subscription. */
 export const cancelSubscription = async (

@@ -33,6 +33,14 @@ export const isStripeConfigured = (
   STRIPE_PRICE_PREMIUM: string;
 } => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_PREMIUM);
 
+/** Pinned so the account's default API version can't change the shape of what this Worker sends
+ * or reads. The webhook handler (lib/stripeWebhook.ts) still accepts the pre-2025-03-31 shape,
+ * since webhook payloads follow the endpoint's own configured version, not this header. */
+export const STRIPE_API_VERSION = '2025-03-31.basil';
+const STRIPE_TIMEOUT_MS = 10_000;
+
+/** The error carries the status only: Stripe's response body can echo customer data (emails,
+ * names), and the thrown error ends up in the request-failed log. */
 const stripeRequest = async <T>(
   secretKey: string,
   path: string,
@@ -43,13 +51,14 @@ const stripeRequest = async <T>(
     headers: {
       Authorization: `Basic ${btoa(`${secretKey}:`)}`,
       'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_API_VERSION,
+      'Idempotency-Key': crypto.randomUUID(),
     },
     body,
+    signal: AbortSignal.timeout(STRIPE_TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(
-      `Stripe API error (${response.status}): ${await response.text()}`
-    );
+    throw new Error(`Stripe API error (${response.status})`);
   }
   return response.json();
 };
@@ -67,7 +76,7 @@ export type CreateCheckoutSessionParams = {
 /** Metadata is stamped onto both the session and `subscription_data[metadata]` so the
  * `customer.subscription.*` webhook events carry `householdId` too, not just
  * `checkout.session.completed` -- lets the webhook resolve a household even if a subscription
- * event arrives before (or without) that event, see `routes/billing.ts`. */
+ * event arrives before (or without) that event, see `lib/stripeWebhook.ts`. */
 export const createCheckoutSession = async (
   params: CreateCheckoutSessionParams
 ): Promise<{ url: string }> => {

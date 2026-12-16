@@ -311,7 +311,7 @@ export const contentReports = sqliteTable(
 );
 
 /** Premium is `tier = 'premium' AND status = 'active' AND currentPeriodEnd > now`. `stripe*` are
- * populated by `services/api`'s Stripe webhook (`routes/billing.ts`) once a household completes a
+ * populated by `services/api`'s Stripe webhook (`lib/stripeWebhook.ts`) once a household completes a
  * real checkout, but stay null until Stripe is actually configured -- no real account is wired up
  * yet (see docs/roadmap.md), so `startCheckout` (`lib/billing.ts`) falls back to a mock checkout
  * that never touches these columns at all. */
