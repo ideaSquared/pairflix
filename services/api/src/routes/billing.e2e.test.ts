@@ -230,6 +230,64 @@ describe('POST /api/billing/webhook', () => {
     expect(entitlements.body.tier).toBe('premium');
   });
 
+  it('customer.subscription.created with the current API shape (period end on the items) grants premium', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const householdId = await createHousehold(cookies);
+    const periodEnd = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+
+    // Stripe API versions from 2025-03-31 dropped the top-level current_period_end; it now lives
+    // on each subscription item.
+    const result = await postWebhook({
+      type: 'customer.subscription.created',
+      data: {
+        object: {
+          id: 'sub_current_shape',
+          customer: 'cus_current_shape',
+          status: 'active',
+          items: { data: [{ current_period_end: periodEnd }] },
+          metadata: { householdId },
+        },
+      },
+    });
+    expect(result.status).toBe(200);
+
+    const row = await getSubscriptionRow(householdId);
+    expect(row?.tier).toBe('premium');
+    expect(row?.current_period_end).toBe(periodEnd * 1000);
+
+    const entitlements = await callApp<{ tier: string }>(
+      `/api/households/${householdId}/entitlements`,
+      { cookies }
+    );
+    expect(entitlements.body.tier).toBe('premium');
+  });
+
+  it('customer.subscription.created with the legacy API shape (top-level period end) grants premium', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const householdId = await createHousehold(cookies);
+    const periodEnd = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+
+    const result = await postWebhook({
+      type: 'customer.subscription.created',
+      data: {
+        object: {
+          id: 'sub_legacy_shape',
+          customer: 'cus_legacy_shape',
+          current_period_end: periodEnd,
+          status: 'active',
+          metadata: { householdId },
+        },
+      },
+    });
+    expect(result.status).toBe(200);
+
+    const entitlements = await callApp<{ tier: string }>(
+      `/api/households/${householdId}/entitlements`,
+      { cookies }
+    );
+    expect(entitlements.body.tier).toBe('premium');
+  });
+
   it('customer.subscription.updated falls back to subscription_data.metadata when it arrives before checkout.session.completed', async () => {
     const { cookies } = await createLoggedInUser(uniqueEmail());
     const householdId = await createHousehold(cookies);

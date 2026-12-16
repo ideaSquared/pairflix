@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { isStripeConfigured, verifyWebhookSignature } from './stripe';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createPortalSession,
+  isStripeConfigured,
+  STRIPE_API_VERSION,
+  verifyWebhookSignature,
+} from './stripe';
+
+const REAL_FETCH = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = REAL_FETCH;
+});
 
 const WEBHOOK_SECRET = 'whsec_test_secret';
 const encoder = new TextEncoder();
@@ -117,5 +127,66 @@ describe('isStripeConfigured', () => {
     expect(isStripeConfigured({ STRIPE_SECRET_KEY: 'sk_test' })).toBe(false);
     expect(isStripeConfigured({ STRIPE_PRICE_PREMIUM: 'price_1' })).toBe(false);
     expect(isStripeConfigured({})).toBe(false);
+  });
+});
+
+describe('Stripe API requests', () => {
+  const portalParams = {
+    secretKey: 'sk_test',
+    customerId: 'cus_1',
+    returnUrl: 'https://example.test/profile',
+  };
+
+  it('pins the API version, sends an idempotency key and sets a timeout', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ url: 'https://stripe.test/p' }))
+      );
+    globalThis.fetch = fetchMock;
+
+    await createPortalSession(portalParams);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    expect(headers.get('Stripe-Version')).toBe(STRIPE_API_VERSION);
+    expect(headers.get('Idempotency-Key')).toMatch(/.+/);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('uses a fresh idempotency key per call', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ url: 'https://stripe.test/p' }))
+      );
+    globalThis.fetch = fetchMock;
+
+    await createPortalSession(portalParams);
+    await createPortalSession(portalParams);
+
+    const keys = fetchMock.mock.calls.map(([, init]) =>
+      new Headers((init as RequestInit).headers).get('Idempotency-Key')
+    );
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it('keeps the Stripe response body out of the thrown error', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: { message: 'No such customer: owner@example.com' },
+        }),
+        { status: 400 }
+      )
+    );
+
+    const error = await createPortalSession(portalParams).catch(
+      (caught: unknown) => caught
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toContain('400');
+    expect(String(error)).not.toContain('owner@example.com');
   });
 });
