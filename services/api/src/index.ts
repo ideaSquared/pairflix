@@ -6,6 +6,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { rotateAuditLogsOnSchedule } from './lib/adminAuditLogs';
 import { HttpError } from './lib/errors';
 import { pruneExpiredData } from './lib/retention';
+import { TMDbError } from './lib/tmdb';
 import { sessionMiddlewareExceptOps } from './middleware/auth';
 import { csrfMiddleware, requireJsonBody } from './middleware/csrf';
 import { OPS_BASE_PATH } from './ops/paths';
@@ -77,9 +78,14 @@ app.onError((error, c) => {
   const status = error.statusCode as ContentfulStatusCode;
   // A 4xx describes the caller's own request: expected, so warn rather than error, and its fixed
   // message is safe to return. A 5xx describes our side (a missing API key, an upstream outage)
-  // and must not leak that detail.
+  // and must not leak that detail. A 4xx from TMDb (its rate limit) is our quota running out, not
+  // the caller's mistake, so it still logs at error.
   if (status < 500) {
-    log.warn('request rejected', { status }, error);
+    if (error instanceof TMDbError) {
+      log.error('request failed', { status }, error);
+    } else {
+      log.warn('request rejected', { status }, error);
+    }
     return c.json({ error: error.message }, status);
   }
   log.error('request failed', { status }, error);
