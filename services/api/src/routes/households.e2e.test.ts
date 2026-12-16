@@ -444,6 +444,27 @@ describe('household CRUD + invites', () => {
     expect(errored).not.toContain('request failed');
   });
 
+  it('logs a TMDb rate limit at error, not as a rejected request', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const householdId = await createHousehold(cookies);
+    globalThis.fetch = async () => new Response('{}', { status: 429 });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const result = await postJson(
+      `/api/households/${householdId}/pick`,
+      { mood: 'tense', minutes: 95 },
+      cookies
+    );
+    const warned = warnSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    const errored = errorSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    warnSpy.mockRestore();
+    errorSpy.mockRestore();
+    expect(result.status).toBe(429);
+    expect(result.body).toEqual({ error: 'TMDb rate limit exceeded' });
+    expect(errored).toContain('request failed');
+    expect(warned).not.toContain('request rejected');
+  });
+
   it('caps the number of households one user can own', async () => {
     const { cookies } = await createLoggedInUser(uniqueEmail());
     for (let i = 0; i < MAX_OWNED_HOUSEHOLDS; i++) {
