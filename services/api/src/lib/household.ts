@@ -6,6 +6,7 @@ import {
   type HouseholdInviteRow,
 } from '@pairflix/db';
 import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { hashToken } from './crypto';
 import { GoneError } from './errors';
 import { newId, randomToken } from './id';
 
@@ -145,7 +146,7 @@ export const createInvite = async (
   await db.insert(householdInvites).values({
     id,
     householdId,
-    token,
+    token: await hashToken(token),
     invitedEmail,
     invitedBy,
     expiresAt,
@@ -173,7 +174,7 @@ export const acceptInvite = async (
     .from(householdInvites)
     .where(
       and(
-        eq(householdInvites.token, token),
+        eq(householdInvites.token, await hashToken(token)),
         isNull(householdInvites.acceptedAt),
         gt(householdInvites.expiresAt, new Date())
       )

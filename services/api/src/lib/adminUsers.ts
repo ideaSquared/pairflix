@@ -370,7 +370,7 @@ export const resendVerification = async (
 
   const token = randomToken();
   await db.insert(authTokens).values({
-    id: token,
+    id: await hashToken(token),
     userId,
     purpose: 'verify_email',
     expiresAt: new Date(Date.now() + TOKEN_TTL_MS),

@@ -1,6 +1,8 @@
 import { env, exports } from 'cloudflare:workers';
 import { afterEach } from 'vitest';
+import { hashToken } from '../lib/crypto';
 import { GENRE_NAMES } from '../lib/genres';
+import { randomToken } from '../lib/id';
 import { currentTotpCode } from '../lib/totp';
 
 const BASE_URL = 'https://example.com';
@@ -135,9 +137,8 @@ export const registerUser = async (
   return { userId: result.body.data.id, username, cookies: result.cookies };
 };
 
-/** Reads the pending token straight from D1 -- there's no fake inbox, so DB inspection is the only
- * way to get a real token (see src/lib/email.ts's "unconfigured is a valid state" behavior). */
-export const getLatestAuthToken = async (
+/** The stored `auth_tokens.id` (a sha256 hex digest) of the user's latest token of `purpose`. */
+export const getLatestAuthTokenId = async (
   userId: string,
   purpose: 'verify_email' | 'password_reset' | 'change_email'
 ): Promise<string> => {
@@ -148,6 +149,22 @@ export const getLatestAuthToken = async (
     .first<{ id: string }>();
   if (!row) throw new Error(`No ${purpose} token found for user ${userId}`);
   return row.id;
+};
+
+/** There's no fake inbox (see src/lib/email.ts's "unconfigured is a valid state" behavior), and
+ * `auth_tokens.id` holds only sha256(token), so the emailed plaintext cannot be read back. Re-keys the user's latest token of `purpose` to the hash of a fresh plaintext and returns
+ * that plaintext -- the row (purpose, expiry, consumed state, `newEmail`) is otherwise untouched,
+ * so the token behaves exactly as the emailed one would have. */
+export const getLatestAuthToken = async (
+  userId: string,
+  purpose: 'verify_email' | 'password_reset' | 'change_email'
+): Promise<string> => {
+  const storedId = await getLatestAuthTokenId(userId, purpose);
+  const token = randomToken();
+  await env.DB.prepare('UPDATE auth_tokens SET id = ?1 WHERE id = ?2')
+    .bind(await hashToken(token), storedId)
+    .run();
+  return token;
 };
 
 export const verifyUserEmail = async (

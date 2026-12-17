@@ -9,6 +9,7 @@ import {
   enrollTotp,
   getCsrfToken,
   getLatestAuthToken,
+  getLatestAuthTokenId,
   loginUser,
   postJson,
   registerAndVerify,
@@ -60,6 +61,41 @@ const forgotPasswordAndCaptureToken = async (
       .map(body => RESET_LINK_TOKEN_PATTERN.exec(body)?.[1])
       .find(match => match !== undefined);
     if (!token) throw new Error('No reset-password token found in sent email');
+    return token;
+  } finally {
+    globalThis.fetch = realFetch;
+    env.RESEND_API_KEY = originalKey;
+    env.EMAIL_FROM = originalFrom;
+  }
+};
+
+const VERIFY_LINK_TOKEN_PATTERN = /verify-email\?token=([0-9a-f]{64})/;
+
+/** Runs `action` with Resend stubbed and returns the plaintext token from the verify-email link it
+ * sent -- the only place that plaintext exists, since `auth_tokens.id` stores its hash. */
+const captureVerifyLinkToken = async (
+  action: () => Promise<unknown>
+): Promise<string> => {
+  const realFetch = globalThis.fetch;
+  const resendBodies: string[] = [];
+  const originalKey = env.RESEND_API_KEY;
+  const originalFrom = env.EMAIL_FROM;
+  env.RESEND_API_KEY = 'test-resend-key';
+  env.EMAIL_FROM = 'noreply@pairflix.example';
+  globalThis.fetch = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== 'https://api.resend.com/emails')
+        return realFetch(input, init);
+      resendBodies.push(String(init?.body));
+      return new Response('{}', { status: 200 });
+    }
+  );
+  try {
+    await action();
+    const token = resendBodies
+      .map(body => VERIFY_LINK_TOKEN_PATTERN.exec(body)?.[1])
+      .find(match => match !== undefined);
+    if (!token) throw new Error('No verify-email token found in sent email');
     return token;
   } finally {
     globalThis.fetch = realFetch;
@@ -205,6 +241,58 @@ describe('POST /api/auth/verify-email', () => {
       password: 'NewStr0ngPass456',
     });
     expect(reset.status).toBe(400);
+    const login = await loginUser(newEmail, 'Str0ngPass123');
+    expect(login.status).toBe(200);
+  });
+});
+
+describe('verify-email and change-email tokens at rest', () => {
+  it('stores only the hash of the emailed verify-email token, and the hash alone does not verify', async () => {
+    const email = uniqueEmail();
+    let userId = '';
+    const token = await captureVerifyLinkToken(async () => {
+      ({ userId } = await registerUser(email, 'Str0ngPass123'));
+    });
+
+    const storedId = await getLatestAuthTokenId(userId, 'verify_email');
+    expect(storedId).toBe(await hashToken(token));
+    expect(storedId).not.toBe(token);
+
+    const withStoredId = await postJson('/api/auth/verify-email', {
+      token: storedId,
+    });
+    expect(withStoredId.status).toBe(400);
+
+    const withEmailedToken = await postJson('/api/auth/verify-email', {
+      token,
+    });
+    expect(withEmailedToken.status).toBe(200);
+  });
+
+  it('stores only the hash of the emailed change-email token, and the hash alone does not confirm', async () => {
+    const { userId, cookies } = await createLoggedInUser(uniqueEmail());
+    const newEmail = uniqueEmail();
+    const token = await captureVerifyLinkToken(() =>
+      postJson(
+        '/api/me/email',
+        { email: newEmail, password: 'Str0ngPass123' },
+        cookies
+      )
+    );
+
+    const storedId = await getLatestAuthTokenId(userId, 'change_email');
+    expect(storedId).toBe(await hashToken(token));
+    expect(storedId).not.toBe(token);
+
+    const withStoredId = await postJson('/api/auth/verify-email', {
+      token: storedId,
+    });
+    expect(withStoredId.status).toBe(400);
+
+    const withEmailedToken = await postJson('/api/auth/verify-email', {
+      token,
+    });
+    expect(withEmailedToken.status).toBe(200);
     const login = await loginUser(newEmail, 'Str0ngPass123');
     expect(login.status).toBe(200);
   });
@@ -481,7 +569,7 @@ describe('POST /api/auth/forgot-password and /resend-verification', () => {
 
     // The stored row id is a SHA-256 hash of the emailed token, never the token itself -- a
     // database read alone must not be enough to complete a reset.
-    const storedId = await getLatestAuthToken(userId, 'password_reset');
+    const storedId = await getLatestAuthTokenId(userId, 'password_reset');
     expect(storedId).toBe(await hashToken(token));
     expect(storedId).not.toBe(token);
   });

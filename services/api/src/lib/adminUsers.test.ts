@@ -1,9 +1,16 @@
-import { createDb, households, householdInvites, users } from '@pairflix/db';
+import {
+  authTokens,
+  createDb,
+  households,
+  householdInvites,
+  users,
+} from '@pairflix/db';
 import { env } from 'cloudflare:workers';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { newId, randomToken } from './id';
-import { deleteUser } from './adminUsers';
+import { deleteUser, resendVerification } from './adminUsers';
+import { hashToken } from './crypto';
 
 const db = createDb(env.DB);
 
@@ -57,5 +64,25 @@ describe('deleteUser', () => {
       .from(householdInvites)
       .where(eq(householdInvites.id, inviteId));
     expect(remainingInvites).toHaveLength(0);
+  });
+});
+
+describe('resendVerification', () => {
+  it('stores only the hash of the returned verify-email token', async () => {
+    const userId = await makeUser();
+
+    const result = await resendVerification(db, userId);
+    if (typeof result === 'string') throw new Error(`unexpected ${result}`);
+
+    const rows = await db
+      .select({ id: authTokens.id })
+      .from(authTokens)
+      .where(
+        and(
+          eq(authTokens.userId, userId),
+          eq(authTokens.purpose, 'verify_email')
+        )
+      );
+    expect(rows).toEqual([{ id: await hashToken(result.token) }]);
   });
 });
