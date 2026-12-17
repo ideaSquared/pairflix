@@ -119,7 +119,7 @@ authRoutes.post(
 
     const verifyToken = randomToken();
     await db.insert(authTokens).values({
-      id: verifyToken,
+      id: await hashToken(verifyToken),
       userId,
       purpose: 'verify_email',
       expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
@@ -387,7 +387,7 @@ authRoutes.post(
       .from(authTokens)
       .where(
         and(
-          eq(authTokens.id, input.token),
+          eq(authTokens.id, await hashToken(input.token)),
           or(
             eq(authTokens.purpose, 'verify_email'),
             eq(authTokens.purpose, 'change_email')
@@ -463,7 +463,7 @@ authRoutes.post('/verify-email/resend', requireAuth, async c => {
 
   const verifyToken = randomToken();
   await db.insert(authTokens).values({
-    id: verifyToken,
+    id: await hashToken(verifyToken),
     userId: user.id,
     purpose: 'verify_email',
     expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
@@ -508,7 +508,7 @@ authRoutes.post(
     if (user && !user.emailVerified) {
       const verifyToken = randomToken();
       await db.insert(authTokens).values({
-        id: verifyToken,
+        id: await hashToken(verifyToken),
         userId: user.id,
         purpose: 'verify_email',
         expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),

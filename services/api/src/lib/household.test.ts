@@ -16,6 +16,7 @@ import {
   isOwner,
   listForUser,
 } from './household';
+import { hashToken } from './crypto';
 import { newId, randomToken } from './id';
 
 const db = createDb(env.DB);
@@ -95,6 +96,28 @@ describe('listForUser', () => {
   });
 });
 
+describe('createInvite', () => {
+  it('stores only the hash of the invite token, and the hash alone cannot be accepted', async () => {
+    const owner = await makeUser();
+    const joiner = await makeUser();
+    const { id: householdId } = await createForOwner(db, owner, null);
+    const invite = await createInvite(db, householdId, owner, null);
+
+    const row = await db
+      .select()
+      .from(householdInvites)
+      .where(eq(householdInvites.id, invite.id))
+      .get();
+    expect(row?.token).toBe(await hashToken(invite.token));
+    expect(row?.token).not.toBe(invite.token);
+
+    await expect(
+      acceptInvite(db, row?.token ?? '', joiner)
+    ).rejects.toBeInstanceOf(InviteInvalidError);
+    expect(await isMember(db, householdId, joiner)).toBe(false);
+  });
+});
+
 describe('acceptInvite', () => {
   it('adds the user as a member and marks the invite consumed', async () => {
     const owner = await makeUser();
@@ -150,7 +173,7 @@ describe('acceptInvite', () => {
     await db.insert(householdInvites).values({
       id: newId('invite'),
       householdId,
-      token,
+      token: await hashToken(token),
       invitedEmail: null,
       invitedBy: owner,
       expiresAt: new Date(now.getTime() - 60_000),

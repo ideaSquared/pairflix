@@ -106,7 +106,7 @@ export const sessions = sqliteTable(
 export const authTokens = sqliteTable(
   'auth_tokens',
   {
-    id: text('id').primaryKey(),
+    id: text('id').primaryKey(), // sha256 hex of the emailed token; never the token itself
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -170,7 +170,7 @@ export const householdInvites = sqliteTable(
     householdId: text('household_id')
       .notNull()
       .references(() => households.id, { onDelete: 'cascade' }),
-    token: text('token').notNull().unique(),
+    token: text('token').notNull().unique(), // sha256 hex of the invite token; never the token itself
     invitedEmail: text('invited_email'),
     invitedBy: text('invited_by')
       .notNull()

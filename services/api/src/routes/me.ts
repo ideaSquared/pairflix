@@ -23,6 +23,7 @@ import {
   decryptSecret,
   encryptSecret,
   hashPassword,
+  hashToken,
   verifyPassword,
 } from '../lib/crypto';
 import { isUniqueConstraintViolation } from '../lib/dbErrors';
@@ -276,7 +277,7 @@ meRoutes.post(
     const token = randomToken();
     const now = new Date();
     await db.insert(authTokens).values({
-      id: token,
+      id: await hashToken(token),
       userId,
       purpose: 'change_email',
       newEmail: input.email,
