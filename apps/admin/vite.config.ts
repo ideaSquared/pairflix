@@ -11,9 +11,6 @@ export default defineConfig({
     globals: true,
     css: true,
     setupFiles: ['./src/tests/setup.tsx'],
-    env: {
-      VITE_API_URL: 'http://localhost:3000',
-    },
     // Test-only redirects, mirroring the old Jest moduleNameMapper -- individual test files can
     // still layer their own vi.mock() overrides on top (see tests/__mocks__/*.ts doc comments).
     alias: [
@@ -46,9 +43,6 @@ export default defineConfig({
       ),
     },
   },
-  optimizeDeps: {
-    include: ['@radix-ui/react-dropdown-menu', '@radix-ui/react-tooltip'],
-  },
   server: {
     port: 5174, // Using a different port than the main frontend
     proxy: {
@@ -62,10 +56,6 @@ export default defineConfig({
     hmr: {
       overlay: true,
       timeout: 30000,
-    },
-    watch: {
-      usePolling: true,
-      interval: 1000,
     },
   },
 });

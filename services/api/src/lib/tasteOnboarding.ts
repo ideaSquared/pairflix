@@ -24,11 +24,11 @@ const DECK_SIZE = 16;
 const VOTE_COUNT_FLOOR = 500;
 
 export type OnboardingCard = {
-	tmdbId: number;
-	mediaType: 'movie' | 'tv';
-	title: string;
-	posterPath: string | null;
-	genreIds: number[];
+  tmdbId: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  posterPath: string | null;
+  genreIds: number[];
 };
 
 /** One `/discover` call per anchor genre (parallel), top `CARDS_PER_GENRE` each, deduped by
@@ -37,38 +37,38 @@ export type OnboardingCard = {
  * no mood to gate a TV genre-compatibility check against (see `lib/recommendation.ts`'s
  * TV_COMPATIBLE_GENRE_IDS use), so it keeps the pick path's original all-movie behavior. */
 export const buildOnboardingDeck = async (
-	env: Bindings
+  env: Bindings
 ): Promise<OnboardingCard[]> => {
-	const responses = await Promise.all(
-		ANCHOR_GENRE_IDS.map(genreId =>
-			discoverMedia(env, {
-				mediaType: 'movie',
-				genres: [genreId],
-				voteCountGte: VOTE_COUNT_FLOOR,
-				sortBy: 'popularity.desc',
-			})
-		)
-	);
+  const responses = await Promise.all(
+    ANCHOR_GENRE_IDS.map(genreId =>
+      discoverMedia(env, {
+        mediaType: 'movie',
+        genres: [genreId],
+        voteCountGte: VOTE_COUNT_FLOOR,
+        sortBy: 'popularity.desc',
+      })
+    )
+  );
 
-	const seen = new Set<number>();
-	const deck: OnboardingCard[] = [];
-	for (const response of responses) {
-		const top = (response.results ?? []).slice(0, CARDS_PER_GENRE);
-		for (const item of top) {
-			if (seen.has(item.id)) continue;
-			seen.add(item.id);
-			deck.push({
-				tmdbId: item.id,
-				mediaType: 'movie',
-				// Every discoverMedia call above fixes mediaType to 'movie', so item is always
-				// shaped like TMDbDiscoverMovie, not the TMDbDiscoverTV half of the union.
-				title: (item as TMDbDiscoverMovie).title,
-				posterPath: item.poster_path,
-				genreIds: item.genre_ids,
-			});
-		}
-	}
-	return deck.slice(0, DECK_SIZE);
+  const seen = new Set<number>();
+  const deck: OnboardingCard[] = [];
+  for (const response of responses) {
+    const top = (response.results ?? []).slice(0, CARDS_PER_GENRE);
+    for (const item of top) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      deck.push({
+        tmdbId: item.id,
+        mediaType: 'movie',
+        // Every discoverMedia call above fixes mediaType to 'movie', so item is always
+        // shaped like TMDbDiscoverMovie, not the TMDbDiscoverTV half of the union.
+        title: (item as TMDbDiscoverMovie).title,
+        posterPath: item.poster_path,
+        genreIds: item.genre_ids,
+      });
+    }
+  }
+  return deck.slice(0, DECK_SIZE);
 };
 
 const LIKED_GENRE_WEIGHT = 0.75;
@@ -78,10 +78,10 @@ const SWIPE_WEIGHT_CEILING = 1;
 const SWIPE_WEIGHT_FLOOR = 0.05;
 
 export type OnboardingSwipe = {
-	tmdbId: number;
-	mediaType: 'movie' | 'tv';
-	genreIds: number[];
-	verdict: 'love' | 'not_for_me';
+  tmdbId: number;
+  mediaType: 'movie' | 'tv';
+  genreIds: number[];
+  verdict: 'love' | 'not_for_me';
 };
 
 /** Pure weight-building over a dense genre baseline -- no DB access, so this is unit-testable
@@ -92,37 +92,37 @@ export type OnboardingSwipe = {
  * `[SWIPE_WEIGHT_FLOOR, SWIPE_WEIGHT_CEILING]`. A genre id outside `GENRE_NAMES` is silently
  * skipped, matching `nudgeGenreWeights`'s own convention. */
 export const buildOnboardingGenreWeights = (
-	likedGenreIds: number[],
-	swipes: OnboardingSwipe[]
+  likedGenreIds: number[],
+  swipes: OnboardingSwipe[]
 ): Record<string, number> => {
-	const weights = denseGenreWeights();
+  const weights = denseGenreWeights();
 
-	for (const genreId of likedGenreIds) {
-		if (!(genreId in GENRE_NAMES)) continue;
-		weights[String(genreId)] = LIKED_GENRE_WEIGHT;
-	}
+  for (const genreId of likedGenreIds) {
+    if (!(genreId in GENRE_NAMES)) continue;
+    weights[String(genreId)] = LIKED_GENRE_WEIGHT;
+  }
 
-	for (const swipe of swipes) {
-		const delta =
-			swipe.verdict === 'love' ? LOVE_SWIPE_DELTA : NOT_FOR_ME_SWIPE_DELTA;
-		for (const genreId of swipe.genreIds) {
-			if (!(genreId in GENRE_NAMES)) continue;
-			const key = String(genreId);
-			const current = weights[key] ?? NEUTRAL_GENRE_WEIGHT;
-			weights[key] = Math.min(
-				SWIPE_WEIGHT_CEILING,
-				Math.max(SWIPE_WEIGHT_FLOOR, current + delta)
-			);
-		}
-	}
+  for (const swipe of swipes) {
+    const delta =
+      swipe.verdict === 'love' ? LOVE_SWIPE_DELTA : NOT_FOR_ME_SWIPE_DELTA;
+    for (const genreId of swipe.genreIds) {
+      if (!(genreId in GENRE_NAMES)) continue;
+      const key = String(genreId);
+      const current = weights[key] ?? NEUTRAL_GENRE_WEIGHT;
+      weights[key] = Math.min(
+        SWIPE_WEIGHT_CEILING,
+        Math.max(SWIPE_WEIGHT_FLOOR, current + delta)
+      );
+    }
+  }
 
-	return weights;
+  return weights;
 };
 
 export type OnboardingSubmission = {
-	likedGenreIds: number[];
-	swipes: OnboardingSwipe[];
-	providers: string[];
+  likedGenreIds: number[];
+  swipes: OnboardingSwipe[];
+  providers: string[];
 };
 
 /** Writes both `taste_profiles` (genre weights, seeded fresh from onboarding answers -- unlike
@@ -131,47 +131,47 @@ export type OnboardingSubmission = {
  * read-existing-then-`onConflictDoUpdate` way `tasteRecompute.ts` does, so a second onboarding
  * submission (or a profile already seeded by a rating) only ever overwrites `weights.genres`. */
 export const submitOnboarding = async (
-	db: Database,
-	userId: string,
-	input: OnboardingSubmission
+  db: Database,
+  userId: string,
+  input: OnboardingSubmission
 ): Promise<void> => {
-	const genres = buildOnboardingGenreWeights(input.likedGenreIds, input.swipes);
+  const genres = buildOnboardingGenreWeights(input.likedGenreIds, input.swipes);
 
-	const [existingProfile, user] = await Promise.all([
-		db
-			.select({ weights: tasteProfiles.weights })
-			.from(tasteProfiles)
-			.where(eq(tasteProfiles.userId, userId))
-			.get(),
-		db
-			.select({ preferences: users.preferences })
-			.from(users)
-			.where(eq(users.id, userId))
-			.get(),
-	]);
-	// requireAuth only resolves userId from a live, unexpired session row, and sessions.userId
-	// cascades on delete -- a session pointing at a userId with no users row is not a reachable
-	// state, so this is an invariant check, not a real-world 404.
-	if (!user) throw new Error(`submitOnboarding: user ${userId} not found`);
+  const [existingProfile, user] = await Promise.all([
+    db
+      .select({ weights: tasteProfiles.weights })
+      .from(tasteProfiles)
+      .where(eq(tasteProfiles.userId, userId))
+      .get(),
+    db
+      .select({ preferences: users.preferences })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get(),
+  ]);
+  // requireAuth only resolves userId from a live, unexpired session row, and sessions.userId
+  // cascades on delete -- a session pointing at a userId with no users row is not a reachable
+  // state, so this is an invariant check, not a real-world 404.
+  if (!user) throw new Error(`submitOnboarding: user ${userId} not found`);
 
-	const now = new Date();
-	const weights = { ...existingProfile?.weights, genres };
-	const preferences = {
-		...user.preferences,
-		selectedProviders: input.providers,
-	};
+  const now = new Date();
+  const weights = { ...existingProfile?.weights, genres };
+  const preferences = {
+    ...user.preferences,
+    selectedProviders: input.providers,
+  };
 
-	await db.batch([
-		db
-			.insert(tasteProfiles)
-			.values({ userId, weights, updatedAt: now })
-			.onConflictDoUpdate({
-				target: tasteProfiles.userId,
-				set: { weights, updatedAt: now },
-			}),
-		db
-			.update(users)
-			.set({ preferences, updatedAt: now })
-			.where(eq(users.id, userId)),
-	]);
+  await db.batch([
+    db
+      .insert(tasteProfiles)
+      .values({ userId, weights, updatedAt: now })
+      .onConflictDoUpdate({
+        target: tasteProfiles.userId,
+        set: { weights, updatedAt: now },
+      }),
+    db
+      .update(users)
+      .set({ preferences, updatedAt: now })
+      .where(eq(users.id, userId)),
+  ]);
 };

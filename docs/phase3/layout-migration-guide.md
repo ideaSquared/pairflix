@@ -76,8 +76,6 @@ npm install @pairflix/components@latest
 
 Create a new file `app.client/src/config/navigation.ts`:
 
-> **📋 Available Resources**: Example navigation configurations are available in `lib.components/src/components/layout/examples/navigationConfigs.ts` for reference.
-
 ```typescript
 import React from 'react';
 import { NavigationConfig } from '@pairflix/components';

@@ -10,9 +10,6 @@ export default defineConfig({
     globals: true,
     css: true,
     setupFiles: ['./src/tests/setup.tsx'],
-    env: {
-      VITE_API_URL: 'http://localhost:3000',
-    },
     // Test-only redirect to the hand-written fake in tests/__mocks__/api.ts, mirroring the old
     // Jest moduleNameMapper -- individual test files still layer their own vi.mock() overrides on
     // top of it (see tests/__mocks__/api.ts's doc comment).
@@ -26,9 +23,6 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
-    watch: {
-      usePolling: true,
-    },
     proxy: {
       // Same-origin in dev so the session/CSRF cookies (SameSite=Lax) reach the Worker --
       // see services/api/.dev.vars.example's ALLOWED_ORIGINS comment.
@@ -37,9 +31,6 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
-  },
-  optimizeDeps: {
-    include: ['@radix-ui/react-dropdown-menu', '@radix-ui/react-tooltip'],
   },
   resolve: {
     alias: {

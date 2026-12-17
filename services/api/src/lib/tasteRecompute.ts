@@ -1,8 +1,8 @@
 import {
-	content,
-	householdMembers,
-	tasteProfiles,
-	type Database,
+  content,
+  householdMembers,
+  tasteProfiles,
+  type Database,
 } from '@pairflix/db';
 import type { Mood } from '@pairflix/lib.validation';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -11,12 +11,12 @@ import { eraBucketForYear, type EraBucket } from './eras';
 import { GENRE_NAMES } from './genres';
 import { cacheContentDetails } from './providers';
 import {
-	denseEraWeights,
-	denseGenreWeights,
-	denseToneWeights,
-	NEUTRAL_ERA_WEIGHT,
-	NEUTRAL_GENRE_WEIGHT,
-	NEUTRAL_TONE_WEIGHT,
+  denseEraWeights,
+  denseGenreWeights,
+  denseToneWeights,
+  NEUTRAL_ERA_WEIGHT,
+  NEUTRAL_GENRE_WEIGHT,
+  NEUTRAL_TONE_WEIGHT,
 } from './tasteWeights';
 
 /**
@@ -46,54 +46,54 @@ const EMA_ALPHA = 0.25;
  * skipped, matching `genreWeightsByName`'s (lib/recommendation.ts) same drop-unmapped-id
  * convention. */
 export const nudgeGenreWeights = (
-	genreWeights: Record<string, number>,
-	ratedGenreIds: number[],
-	enjoyed: boolean,
-	alpha: number = EMA_ALPHA
+  genreWeights: Record<string, number>,
+  ratedGenreIds: number[],
+  enjoyed: boolean,
+  alpha: number = EMA_ALPHA
 ): Record<string, number> => {
-	const target = enjoyed ? 1 : 0;
-	const next = { ...genreWeights };
-	for (const genreId of ratedGenreIds) {
-		if (!(genreId in GENRE_NAMES)) continue;
-		const key = String(genreId);
-		const current = next[key] ?? NEUTRAL_GENRE_WEIGHT;
-		next[key] = current * (1 - alpha) + target * alpha;
-	}
-	return next;
+  const target = enjoyed ? 1 : 0;
+  const next = { ...genreWeights };
+  for (const genreId of ratedGenreIds) {
+    if (!(genreId in GENRE_NAMES)) continue;
+    const key = String(genreId);
+    const current = next[key] ?? NEUTRAL_GENRE_WEIGHT;
+    next[key] = current * (1 - alpha) + target * alpha;
+  }
+  return next;
 };
 
 /** Same EMA as `nudgeGenreWeights`, but a title has exactly one era bucket rather than a list of
  * genre ids -- nudges just that one key. */
 export const nudgeEraWeights = (
-	eraWeights: Record<string, number>,
-	ratedEraBucket: EraBucket | null,
-	enjoyed: boolean,
-	alpha: number = EMA_ALPHA
+  eraWeights: Record<string, number>,
+  ratedEraBucket: EraBucket | null,
+  enjoyed: boolean,
+  alpha: number = EMA_ALPHA
 ): Record<string, number> => {
-	if (ratedEraBucket === null) return eraWeights;
-	const target = enjoyed ? 1 : 0;
-	const current = eraWeights[ratedEraBucket] ?? NEUTRAL_ERA_WEIGHT;
-	return {
-		...eraWeights,
-		[ratedEraBucket]: current * (1 - alpha) + target * alpha,
-	};
+  if (ratedEraBucket === null) return eraWeights;
+  const target = enjoyed ? 1 : 0;
+  const current = eraWeights[ratedEraBucket] ?? NEUTRAL_ERA_WEIGHT;
+  return {
+    ...eraWeights,
+    [ratedEraBucket]: current * (1 - alpha) + target * alpha,
+  };
 };
 
 /** Same EMA as `nudgeGenreWeights`, keyed by the single mood active at pick time rather than a list
  * of genre ids. */
 export const nudgeToneWeights = (
-	toneWeights: Record<string, number>,
-	ratedMood: Mood | null,
-	enjoyed: boolean,
-	alpha: number = EMA_ALPHA
+  toneWeights: Record<string, number>,
+  ratedMood: Mood | null,
+  enjoyed: boolean,
+  alpha: number = EMA_ALPHA
 ): Record<string, number> => {
-	if (ratedMood === null) return toneWeights;
-	const target = enjoyed ? 1 : 0;
-	const current = toneWeights[ratedMood] ?? NEUTRAL_TONE_WEIGHT;
-	return {
-		...toneWeights,
-		[ratedMood]: current * (1 - alpha) + target * alpha,
-	};
+  if (ratedMood === null) return toneWeights;
+  const target = enjoyed ? 1 : 0;
+  const current = toneWeights[ratedMood] ?? NEUTRAL_TONE_WEIGHT;
+  return {
+    ...toneWeights,
+    [ratedMood]: current * (1 - alpha) + target * alpha,
+  };
 };
 
 /** Moves a single scalar minutes estimate toward the rated title's actual runtime -- only when
@@ -101,20 +101,20 @@ export const nudgeToneWeights = (
  * `current === null` (no prior estimate) adopts the rated runtime outright rather than EMA-ing
  * against a made-up starting point. */
 export const nudgeRuntimePref = (
-	current: number | null,
-	ratedRuntime: number | null,
-	enjoyed: boolean,
-	alpha: number = EMA_ALPHA
+  current: number | null,
+  ratedRuntime: number | null,
+  enjoyed: boolean,
+  alpha: number = EMA_ALPHA
 ): number | null => {
-	if (!enjoyed || ratedRuntime === null) return current;
-	if (current === null) return ratedRuntime;
-	return current * (1 - alpha) + ratedRuntime * alpha;
+  if (!enjoyed || ratedRuntime === null) return current;
+  if (current === null) return ratedRuntime;
+  return current * (1 - alpha) + ratedRuntime * alpha;
 };
 
 type ContentSignals = {
-	genreIds: number[];
-	year: number | null;
-	runtime: number | null;
+  genreIds: number[];
+  year: number | null;
+  runtime: number | null;
 };
 
 /** Read-through `content`: populates it via `cacheContentDetails` on a miss (missing row, or a row
@@ -125,32 +125,32 @@ type ContentSignals = {
  * missing after a fresh `cacheContentDetails` call, so are the others, and there's nothing further
  * to retry. */
 const readContentSignals = async (
-	env: Bindings,
-	db: Database,
-	tmdbId: number,
-	mediaType: 'movie' | 'tv'
+  env: Bindings,
+  db: Database,
+  tmdbId: number,
+  mediaType: 'movie' | 'tv'
 ): Promise<ContentSignals> => {
-	const columns = {
-		genreIds: content.genreIds,
-		year: content.year,
-		runtime: content.runtime,
-	};
-	const scope = and(
-		eq(content.tmdbId, tmdbId),
-		eq(content.mediaType, mediaType)
-	);
-	const row = await db.select(columns).from(content).where(scope).get();
-	if (row?.genreIds && row.genreIds.length > 0) {
-		return { ...row, genreIds: row.genreIds };
-	}
+  const columns = {
+    genreIds: content.genreIds,
+    year: content.year,
+    runtime: content.runtime,
+  };
+  const scope = and(
+    eq(content.tmdbId, tmdbId),
+    eq(content.mediaType, mediaType)
+  );
+  const row = await db.select(columns).from(content).where(scope).get();
+  if (row?.genreIds && row.genreIds.length > 0) {
+    return { ...row, genreIds: row.genreIds };
+  }
 
-	await cacheContentDetails(env, db, tmdbId, mediaType);
-	const refreshed = await db.select(columns).from(content).where(scope).get();
-	return {
-		genreIds: refreshed?.genreIds ?? [],
-		year: refreshed?.year ?? null,
-		runtime: refreshed?.runtime ?? null,
-	};
+  await cacheContentDetails(env, db, tmdbId, mediaType);
+  const refreshed = await db.select(columns).from(content).where(scope).get();
+  return {
+    genreIds: refreshed?.genreIds ?? [],
+    year: refreshed?.year ?? null,
+    runtime: refreshed?.runtime ?? null,
+  };
 };
 
 /** Recomputes every current household member's taste weights off one thumbs rating. Only called
@@ -166,88 +166,88 @@ const readContentSignals = async (
  * (`moodAtPick` comes from `watchedTogether`, not TMDb, so it doesn't depend on `readContentSignals`
  * succeeding). */
 export const recomputeTasteFromRating = async (
-	env: Bindings,
-	db: Database,
-	householdId: string,
-	tmdbId: number,
-	mediaType: 'movie' | 'tv',
-	enjoyed: boolean,
-	moodAtPick: Mood | null
+  env: Bindings,
+  db: Database,
+  householdId: string,
+  tmdbId: number,
+  mediaType: 'movie' | 'tv',
+  enjoyed: boolean,
+  moodAtPick: Mood | null
 ): Promise<void> => {
-	const { genreIds, year, runtime } = await readContentSignals(
-		env,
-		db,
-		tmdbId,
-		mediaType
-	);
-	if (genreIds.length === 0 && moodAtPick === null) return;
-	const eraBucket = year !== null ? eraBucketForYear(year) : null;
+  const { genreIds, year, runtime } = await readContentSignals(
+    env,
+    db,
+    tmdbId,
+    mediaType
+  );
+  if (genreIds.length === 0 && moodAtPick === null) return;
+  const eraBucket = year !== null ? eraBucketForYear(year) : null;
 
-	const members = await db
-		.select({ userId: householdMembers.userId })
-		.from(householdMembers)
-		.where(eq(householdMembers.householdId, householdId));
-	if (members.length === 0) return;
+  const members = await db
+    .select({ userId: householdMembers.userId })
+    .from(householdMembers)
+    .where(eq(householdMembers.householdId, householdId));
+  if (members.length === 0) return;
 
-	const memberIds = members.map(m => m.userId);
-	const profiles = await db
-		.select()
-		.from(tasteProfiles)
-		.where(inArray(tasteProfiles.userId, memberIds));
-	const profileByUserId = new Map(profiles.map(p => [p.userId, p]));
+  const memberIds = members.map(m => m.userId);
+  const profiles = await db
+    .select()
+    .from(tasteProfiles)
+    .where(inArray(tasteProfiles.userId, memberIds));
+  const profileByUserId = new Map(profiles.map(p => [p.userId, p]));
 
-	const now = new Date();
-	await Promise.all(
-		memberIds.map(userId => {
-			const existing = profileByUserId.get(userId);
-			const hasGenreSignal =
-				genreIds.length > 0 || existing?.weights.genres !== undefined;
-			const hasEraSignal =
-				eraBucket !== null || existing?.weights.era !== undefined;
-			const hasToneSignal =
-				moodAtPick !== null || existing?.weights.tone !== undefined;
-			const weights = {
-				...existing?.weights,
-				...(hasGenreSignal
-					? {
-							genres: nudgeGenreWeights(
-								denseGenreWeights(existing?.weights.genres),
-								genreIds,
-								enjoyed
-							),
-						}
-					: {}),
-				...(hasEraSignal
-					? {
-							era: nudgeEraWeights(
-								denseEraWeights(existing?.weights.era),
-								eraBucket,
-								enjoyed
-							),
-						}
-					: {}),
-				...(hasToneSignal
-					? {
-							tone: nudgeToneWeights(
-								denseToneWeights(existing?.weights.tone),
-								moodAtPick,
-								enjoyed
-							),
-						}
-					: {}),
-				runtime_pref: nudgeRuntimePref(
-					existing?.weights.runtime_pref ?? null,
-					runtime,
-					enjoyed
-				),
-			};
-			return db
-				.insert(tasteProfiles)
-				.values({ userId, weights, updatedAt: now })
-				.onConflictDoUpdate({
-					target: tasteProfiles.userId,
-					set: { weights, updatedAt: now },
-				});
-		})
-	);
+  const now = new Date();
+  await Promise.all(
+    memberIds.map(userId => {
+      const existing = profileByUserId.get(userId);
+      const hasGenreSignal =
+        genreIds.length > 0 || existing?.weights.genres !== undefined;
+      const hasEraSignal =
+        eraBucket !== null || existing?.weights.era !== undefined;
+      const hasToneSignal =
+        moodAtPick !== null || existing?.weights.tone !== undefined;
+      const weights = {
+        ...existing?.weights,
+        ...(hasGenreSignal
+          ? {
+              genres: nudgeGenreWeights(
+                denseGenreWeights(existing?.weights.genres),
+                genreIds,
+                enjoyed
+              ),
+            }
+          : {}),
+        ...(hasEraSignal
+          ? {
+              era: nudgeEraWeights(
+                denseEraWeights(existing?.weights.era),
+                eraBucket,
+                enjoyed
+              ),
+            }
+          : {}),
+        ...(hasToneSignal
+          ? {
+              tone: nudgeToneWeights(
+                denseToneWeights(existing?.weights.tone),
+                moodAtPick,
+                enjoyed
+              ),
+            }
+          : {}),
+        runtime_pref: nudgeRuntimePref(
+          existing?.weights.runtime_pref ?? null,
+          runtime,
+          enjoyed
+        ),
+      };
+      return db
+        .insert(tasteProfiles)
+        .values({ userId, weights, updatedAt: now })
+        .onConflictDoUpdate({
+          target: tasteProfiles.userId,
+          set: { weights, updatedAt: now },
+        });
+    })
+  );
 };

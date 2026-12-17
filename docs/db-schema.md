@@ -109,7 +109,7 @@ export const sessions = sqliteTable('sessions', {
 }); // idx_sessions_expires_at (migration 0005) backs the retention sweep below
 
 export const authTokens = sqliteTable('auth_tokens', {
-  id: text('id').primaryKey(),
+  id: text('id').primaryKey(), // sha256 hex of the emailed token, for every purpose (migration 0008); never the token itself
   userId: text('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
@@ -169,7 +169,7 @@ export const householdInvites = sqliteTable('household_invites', {
   householdId: text('household_id')
     .notNull()
     .references(() => households.id, { onDelete: 'cascade' }),
-  token: text('token').notNull().unique(),
+  token: text('token').notNull().unique(), // sha256 hex of the invite token (migration 0008); never the token itself
   invitedEmail: text('invited_email'),
   invitedBy: text('invited_by')
     .notNull()
@@ -339,7 +339,7 @@ export const subscriptions = sqliteTable(
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
   t => ({
-    // Stripe webhook (routes/billing.ts) looks up the subscription by stripeCustomerId.
+    // Stripe webhook (lib/stripeWebhook.ts) looks up the subscription by stripeCustomerId.
     byStripeCustomer: uniqueIndex('idx_subscriptions_stripe_customer').on(
       t.stripeCustomerId
     ),
@@ -374,7 +374,7 @@ export const pickUsage = sqliteTable(
 ```
 
 Premium is `tier = 'premium' AND status = 'active' AND current_period_end > now`. `stripe_*` are
-populated by `services/api`'s Stripe webhook (`routes/billing.ts`) once a household completes a
+populated by `services/api`'s Stripe webhook (`lib/stripeWebhook.ts`) once a household completes a
 real checkout, but stay null until Stripe is actually configured -- no real account is wired up yet
 (see `docs/roadmap.md`), so `startCheckout` (`lib/billing.ts`) falls back to a mock checkout that
 never touches these columns at all.
@@ -519,6 +519,9 @@ table rebuild, since SQLite can't `ALTER TABLE` a foreign key in place).
 `0006_drop_plaintext_sessions.sql` deletes every `sessions` row: `sessions.id` now stores the sha256 of
 the cookie value (no column change), so existing plaintext rows could never match and users log in again.
 `0007_neat_wraith.sql` adds `users.passwordResetRequired` (default false).
+`0008_drop_plaintext_tokens.sql` deletes the `verify_email` and `change_email` rows of `auth_tokens`
+and every `household_invites` row: `auth_tokens.id` (for every purpose) and `household_invites.token`
+now store the sha256 of the token (no column change), so existing plaintext rows could never match.
 
 `services/api/wrangler.jsonc`'s `d1_databases[].database_id` is a placeholder until a real D1 database
 is provisioned in a Cloudflare account (`wrangler d1 create pairflix-db`) — `--remote` won't work until

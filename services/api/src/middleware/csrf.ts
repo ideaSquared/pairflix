@@ -8,11 +8,11 @@ import type { AppEnv } from '../types';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const hasValidCsrfToken = (c: Context<AppEnv>): boolean => {
-	const cookieToken = getCookie(c, 'csrfToken');
-	const headerToken = c.req.header('x-csrf-token');
-	return Boolean(
-		cookieToken && headerToken && timingSafeEqual(cookieToken, headerToken)
-	);
+  const cookieToken = getCookie(c, 'csrfToken');
+  const headerToken = c.req.header('x-csrf-token');
+  return Boolean(
+    cookieToken && headerToken && timingSafeEqual(cookieToken, headerToken)
+  );
 };
 
 /**
@@ -30,35 +30,35 @@ const hasValidCsrfToken = (c: Context<AppEnv>): boolean => {
  * token and never reads cookies -- see `routes/ops.ts`.
  */
 export const csrfMiddleware = createMiddleware<AppEnv>(async (c, next) => {
-	if (SAFE_METHODS.has(c.req.method) || isOpsPath(c.req.path)) return next();
+  if (SAFE_METHODS.has(c.req.method) || isOpsPath(c.req.path)) return next();
 
-	const cookieToken = getCookie(c, 'csrfToken');
-	const sessionToken = getCookie(c, 'session');
-	if ((cookieToken || sessionToken) && !hasValidCsrfToken(c)) {
-		return c.json({ error: 'CSRF token missing or invalid' }, 403);
-	}
-	return next();
+  const cookieToken = getCookie(c, 'csrfToken');
+  const sessionToken = getCookie(c, 'session');
+  if ((cookieToken || sessionToken) && !hasValidCsrfToken(c)) {
+    return c.json({ error: 'CSRF token missing or invalid' }, 403);
+  }
+  return next();
 });
 
 /** Same double-submit check as `csrfMiddleware`, but unconditional -- see that middleware's doc
  * comment for why '/login' needs this instead of the cookie-gated default. */
 export const requireCsrfToken = createMiddleware<AppEnv>(async (c, next) => {
-	if (!hasValidCsrfToken(c)) {
-		return c.json({ error: 'CSRF token missing or invalid' }, 403);
-	}
-	return next();
+  if (!hasValidCsrfToken(c)) {
+    return c.json({ error: 'CSRF token missing or invalid' }, 403);
+  }
+  return next();
 });
 
 /** Rejects a body that is not declared `application/json`. A cross-site HTML form can only send
  * form-encoded or `text/plain` bodies without a preflight, so this stops a forged request whose
  * text body happens to parse as JSON from reaching a handler that calls `c.req.json()`. */
 export const requireJsonBody = createMiddleware<AppEnv>(async (c, next) => {
-	if (SAFE_METHODS.has(c.req.method) || isOpsPath(c.req.path)) return next();
-	if (c.req.raw.body === null) return next();
+  if (SAFE_METHODS.has(c.req.method) || isOpsPath(c.req.path)) return next();
+  if (c.req.raw.body === null) return next();
 
-	const contentType = c.req.header('content-type') ?? '';
-	if (!/^application\/json\s*(;|$)/i.test(contentType)) {
-		return c.json({ error: 'Content-Type must be application/json' }, 415);
-	}
-	return next();
+  const contentType = c.req.header('content-type') ?? '';
+  if (!/^application\/json\s*(;|$)/i.test(contentType)) {
+    return c.json({ error: 'Content-Type must be application/json' }, 415);
+  }
+  return next();
 });

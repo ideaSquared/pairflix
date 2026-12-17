@@ -17,19 +17,19 @@ import { log } from '../lib/log';
  * Must run after `requireHouseholdMember`; must run before `enforcePickQuota`.
  */
 export const enforceRegionLock = createMiddleware<AppEnv>(async (c, next) => {
-	const householdId = c.req.param('id');
-	if (!householdId) return c.json({ error: 'household_id_required' }, 400);
-	const db = createDb(c.env.DB);
-	const entitlements = await getEntitlements(db, householdId);
-	c.set('entitlements', entitlements);
-	return next();
+  const householdId = c.req.param('id');
+  if (!householdId) return c.json({ error: 'household_id_required' }, 400);
+  const db = createDb(c.env.DB);
+  const entitlements = await getEntitlements(db, householdId);
+  c.set('entitlements', entitlements);
+  return next();
 });
 
 const startOfTodayUtc = (): Date => {
-	const now = new Date();
-	return new Date(
-		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-	);
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  );
 };
 
 /**
@@ -46,13 +46,13 @@ const startOfTodayUtc = (): Date => {
  * that file is out of scope for this change.
  */
 const reserveDailyPick = async (
-	db: Database,
-	householdId: string,
-	limit: number,
-	id: string
+  db: Database,
+  householdId: string,
+  limit: number,
+  id: string
 ): Promise<boolean> => {
-	const windowStart = startOfTodayUtc();
-	const result = await db.run(sql`
+  const windowStart = startOfTodayUtc();
+  const result = await db.run(sql`
 		insert into pick_usage (id, household_id, picked_at)
 		select ${id}, ${householdId}, ${Date.now()}
 		where (
@@ -60,7 +60,7 @@ const reserveDailyPick = async (
 			where household_id = ${householdId} and picked_at >= ${windowStart.getTime()}
 		) < ${limit}
 	`);
-	return result.meta.changes > 0;
+  return result.meta.changes > 0;
 };
 
 /**
@@ -75,52 +75,52 @@ const reserveDailyPick = async (
  * without it.
  */
 export const enforcePickQuota = createMiddleware<AppEnv>(async (c, next) => {
-	const householdId = c.req.param('id');
-	if (!householdId) return c.json({ error: 'household_id_required' }, 400);
-	const db = createDb(c.env.DB);
-	const entitlements =
-		c.get('entitlements') ?? (await getEntitlements(db, householdId));
+  const householdId = c.req.param('id');
+  if (!householdId) return c.json({ error: 'household_id_required' }, 400);
+  const db = createDb(c.env.DB);
+  const entitlements =
+    c.get('entitlements') ?? (await getEntitlements(db, householdId));
 
-	const pickUsageId = newId('pickusage');
-	const reserved = await reserveDailyPick(
-		db,
-		householdId,
-		entitlements.dailyPickLimit,
-		pickUsageId
-	);
-	if (!reserved) {
-		return c.json(
-			{
-				error: 'pick_quota_exceeded',
-				// Only points at the mock checkout route when it's actually reachable -- pointing a
-				// real deploy at a disabled mock route would be a dead end for the client.
-				...(isBillingMockEnabled(c.env)
-					? { upgradeUrl: '/billing/mock-checkout' }
-					: {}),
-				entitlements,
-			},
-			402
-		);
-	}
+  const pickUsageId = newId('pickusage');
+  const reserved = await reserveDailyPick(
+    db,
+    householdId,
+    entitlements.dailyPickLimit,
+    pickUsageId
+  );
+  if (!reserved) {
+    return c.json(
+      {
+        error: 'pick_quota_exceeded',
+        // Only points at the mock checkout route when it's actually reachable -- pointing a
+        // real deploy at a disabled mock route would be a dead end for the client.
+        ...(isBillingMockEnabled(c.env)
+          ? { upgradeUrl: '/billing/mock-checkout' }
+          : {}),
+        entitlements,
+      },
+      402
+    );
+  }
 
-	const releaseReservation = () => {
-		c.executionCtx.waitUntil(
-			db
-				.delete(pickUsage)
-				.where(eq(pickUsage.id, pickUsageId))
-				.catch(err => {
-					log.error('pick reservation release failed', {}, err);
-				})
-		);
-	};
+  const releaseReservation = () => {
+    c.executionCtx.waitUntil(
+      db
+        .delete(pickUsage)
+        .where(eq(pickUsage.id, pickUsageId))
+        .catch(err => {
+          log.error('pick reservation release failed', {}, err);
+        })
+    );
+  };
 
-	try {
-		await next();
-	} catch (err) {
-		releaseReservation();
-		throw err;
-	}
-	if (c.res.status >= 300) {
-		releaseReservation();
-	}
+  try {
+    await next();
+  } catch (err) {
+    releaseReservation();
+    throw err;
+  }
+  if (c.res.status >= 300) {
+    releaseReservation();
+  }
 });

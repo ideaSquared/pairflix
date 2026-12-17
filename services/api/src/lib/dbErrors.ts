@@ -3,6 +3,6 @@
 // on a nested .cause (D1's error wraps the raw SQLite one), so this walks the chain instead of
 // checking .message directly.
 export const isUniqueConstraintViolation = (error: unknown): boolean =>
-	error instanceof Error &&
-	(error.message.includes('UNIQUE constraint failed') ||
-		isUniqueConstraintViolation(error.cause));
+  error instanceof Error &&
+  (error.message.includes('UNIQUE constraint failed') ||
+    isUniqueConstraintViolation(error.cause));

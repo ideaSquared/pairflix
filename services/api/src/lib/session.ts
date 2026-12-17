@@ -17,52 +17,52 @@ export const FAILED_ATTEMPT_LIMIT = 5;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 
 export const startSession = async (
-	c: Context<AppEnv>,
-	db: Database,
-	userId: string
+  c: Context<AppEnv>,
+  db: Database,
+  userId: string
 ): Promise<void> => {
-	const token = randomToken();
-	const now = Date.now();
-	await db.insert(sessions).values({
-		id: await hashToken(token),
-		userId,
-		expiresAt: new Date(now + SESSION_TTL_MS),
-		// 'cf-connecting-ip' is Cloudflare's own header carrying the real client IP.
-		ipAddress: c.req.header('cf-connecting-ip') ?? null,
-		userAgent: c.req.header('user-agent') ?? null,
-		createdAt: new Date(now),
-	});
-	setCookie(c, 'session', token, {
-		httpOnly: true,
-		secure: c.env.ENVIRONMENT !== 'development',
-		sameSite: 'Lax',
-		path: '/',
-		maxAge: SESSION_TTL_MS / 1000,
-	});
+  const token = randomToken();
+  const now = Date.now();
+  await db.insert(sessions).values({
+    id: await hashToken(token),
+    userId,
+    expiresAt: new Date(now + SESSION_TTL_MS),
+    // 'cf-connecting-ip' is Cloudflare's own header carrying the real client IP.
+    ipAddress: c.req.header('cf-connecting-ip') ?? null,
+    userAgent: c.req.header('user-agent') ?? null,
+    createdAt: new Date(now),
+  });
+  setCookie(c, 'session', token, {
+    httpOnly: true,
+    secure: c.env.ENVIRONMENT !== 'development',
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: SESSION_TTL_MS / 1000,
+  });
 };
 
 export const endSession = async (
-	c: Context<AppEnv>,
-	db: Database,
-	token: string
+  c: Context<AppEnv>,
+  db: Database,
+  token: string
 ): Promise<void> => {
-	await db.delete(sessions).where(eq(sessions.id, await hashToken(token)));
-	deleteCookie(c, 'session', { path: '/' });
+  await db.delete(sessions).where(eq(sessions.id, await hashToken(token)));
+  deleteCookie(c, 'session', { path: '/' });
 };
 
 /** Deletes every session for a user except the one whose cookie value is `keepToken` -- used after a password change,
  * 2FA disable/enable, or account suspension (treat every OTHER device's session as untrusted). */
 export const revokeOtherSessions = async (
-	db: Database,
-	userId: string,
-	keepToken: string
+  db: Database,
+  userId: string,
+  keepToken: string
 ): Promise<number> => {
-	const keepSessionId = await hashToken(keepToken);
-	const result = await db
-		.delete(sessions)
-		.where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)))
-		.returning({ id: sessions.id });
-	return result.length;
+  const keepSessionId = await hashToken(keepToken);
+  const result = await db
+    .delete(sessions)
+    .where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)))
+    .returning({ id: sessions.id });
+  return result.length;
 };
 
 /** Deletes every session for a user, including whichever one the caller (an admin) is acting
@@ -71,12 +71,12 @@ export const revokeOtherSessions = async (
  * Express's decorative `UserSession` rows, deleting here takes effect immediately since a Hono
  * session row is the live credential `sessionMiddleware` looks up on every request. */
 export const revokeAllSessions = async (
-	db: Database,
-	userId: string
+  db: Database,
+  userId: string
 ): Promise<number> => {
-	const result = await db
-		.delete(sessions)
-		.where(eq(sessions.userId, userId))
-		.returning({ id: sessions.id });
-	return result.length;
+  const result = await db
+    .delete(sessions)
+    .where(eq(sessions.userId, userId))
+    .returning({ id: sessions.id });
+  return result.length;
 };
