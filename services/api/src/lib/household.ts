@@ -3,7 +3,6 @@ import {
   householdInvites,
   householdMembers,
   type Database,
-  type HouseholdInviteRow,
 } from '@pairflix/db';
 import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { hashToken } from './crypto';
@@ -169,36 +168,34 @@ export const acceptInvite = async (
   token: string,
   userId: string
 ): Promise<{ householdId: string }> => {
-  const invite: HouseholdInviteRow | undefined = await db
-    .select()
-    .from(householdInvites)
+  // Claim the invite first: only the request whose conditional update marks it accepted may join,
+  // so two users racing for one invite cannot both get in.
+  const now = new Date();
+  const invite = await db
+    .update(householdInvites)
+    .set({ acceptedAt: now, acceptedBy: userId })
     .where(
       and(
         eq(householdInvites.token, await hashToken(token)),
         isNull(householdInvites.acceptedAt),
-        gt(householdInvites.expiresAt, new Date())
+        gt(householdInvites.expiresAt, now)
       )
     )
+    .returning({ householdId: householdInvites.householdId })
     .get();
   if (!invite) throw new InviteInvalidError();
 
-  // onConflictDoNothing rather than an isMember check-then-insert: the check and the insert
-  // aren't atomic, so a concurrent accept (double-click, retry) could pass the check twice and
-  // hit the (householdId, userId) primary key on the second insert.
+  // onConflictDoNothing: the user may already belong to the household (the owner opening their own
+  // invite), and an existing row must not be downgraded.
   await db
     .insert(householdMembers)
     .values({
       householdId: invite.householdId,
       userId,
       role: 'member',
-      joinedAt: new Date(),
+      joinedAt: now,
     })
     .onConflictDoNothing();
-
-  await db
-    .update(householdInvites)
-    .set({ acceptedAt: new Date(), acceptedBy: userId })
-    .where(eq(householdInvites.id, invite.id));
 
   return { householdId: invite.householdId };
 };

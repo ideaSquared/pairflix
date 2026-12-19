@@ -159,6 +159,49 @@ describe('acceptInvite', () => {
     expect(await isOwner(db, householdId, owner)).toBe(true);
   });
 
+  it('admits exactly one of two concurrent accepts of one invite by different users', async () => {
+    const owner = await makeUser();
+    const first = await makeUser();
+    const second = await makeUser();
+    const { id: householdId } = await createForOwner(db, owner, null);
+    const invite = await createInvite(db, householdId, owner, null);
+
+    const results = await Promise.allSettled([
+      acceptInvite(db, invite.token, first),
+      acceptInvite(db, invite.token, second),
+    ]);
+
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.filter(r => r.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.reason).toBeInstanceOf(InviteInvalidError);
+    const joined = [
+      await isMember(db, householdId, first),
+      await isMember(db, householdId, second),
+    ];
+    expect(joined.filter(Boolean)).toHaveLength(1);
+    const row = await db
+      .select()
+      .from(householdInvites)
+      .where(eq(householdInvites.id, invite.id))
+      .get();
+    expect(row?.acceptedBy).toBe(joined[0] ? first : second);
+  });
+
+  it('rejects a second accept of an already accepted invite', async () => {
+    const owner = await makeUser();
+    const first = await makeUser();
+    const second = await makeUser();
+    const { id: householdId } = await createForOwner(db, owner, null);
+    const invite = await createInvite(db, householdId, owner, null);
+    await acceptInvite(db, invite.token, first);
+
+    await expect(acceptInvite(db, invite.token, second)).rejects.toBeInstanceOf(
+      InviteInvalidError
+    );
+    expect(await isMember(db, householdId, second)).toBe(false);
+  });
+
   it('throws InviteInvalidError for unknown and expired tokens', async () => {
     const owner = await makeUser();
     const joiner = await makeUser();
