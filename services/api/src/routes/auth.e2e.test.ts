@@ -218,6 +218,46 @@ describe('POST /api/auth/verify-email', () => {
     expect(second.status).toBe(400);
   });
 
+  it('applies a token only once when two submissions race', async () => {
+    const email = uniqueEmail();
+    const { userId } = await registerUser(email, 'Str0ngPass123');
+    const token = await getLatestAuthToken(userId, 'verify_email');
+
+    const results = await Promise.all([
+      postJson('/api/auth/verify-email', { token }),
+      postJson('/api/auth/verify-email', { token }),
+    ]);
+
+    expect(results.map(r => r.status).sort()).toEqual([200, 400]);
+  });
+
+  it('leaves a change-email token usable after a 409 for a since-claimed address', async () => {
+    const email = uniqueEmail();
+    const newEmail = uniqueEmail();
+    const { userId, cookies } = await createLoggedInUser(email);
+    const requested = await postJson(
+      '/api/me/email',
+      { email: newEmail, password: 'Str0ngPass123' },
+      cookies
+    );
+    expect(requested.status).toBe(200);
+    const changeToken = await getLatestAuthToken(userId, 'change_email');
+    const squatter = await registerUser(newEmail, 'Str0ngPass123');
+
+    const taken = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(taken.status).toBe(409);
+
+    await env.DB.prepare('DELETE FROM users WHERE user_id = ?1')
+      .bind(squatter.userId)
+      .run();
+    const confirmed = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(confirmed.status).toBe(200);
+  });
+
   it('confirming an email change retires a reset link sent to the old address', async () => {
     const email = uniqueEmail();
     const newEmail = uniqueEmail();

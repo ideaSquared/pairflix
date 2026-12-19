@@ -171,6 +171,20 @@ describe('2FA enroll / verify / login / disable', () => {
     expect(second.status).toBe(401);
   });
 
+  it('lets only one of two concurrent logins spend the same backup code', async () => {
+    const email = uniqueEmail();
+    const { cookies } = await createLoggedInUser(email);
+    const { backupCodes } = await enrollTotp(cookies);
+    const backupCode = backupCodes[0] as string;
+
+    const results = await Promise.all([
+      loginUser(email, PASSWORD, backupCode),
+      loginUser(email, PASSWORD, backupCode),
+    ]);
+
+    expect(results.map(r => r.status).sort()).toEqual([200, 401]);
+  });
+
   it('disable requires password + a valid code, then login no longer asks for one', async () => {
     const email = uniqueEmail();
     const { cookies } = await createLoggedInUser(email);
