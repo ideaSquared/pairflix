@@ -50,23 +50,29 @@ export const endSession = async (
   deleteCookie(c, 'session', { path: '/' });
 };
 
-/** Deletes every session for a user except the one whose cookie value is `keepToken` -- used after a password change,
- * 2FA disable/enable, or account suspension (treat every OTHER device's session as untrusted). */
-export const revokeOtherSessions = async (
+/** Statement (not yet run) that deletes every session for a user except `keepSessionId` (the
+ * hashed id, not the cookie value). Run it in the same `db.batch` as the credential change that
+ * prompts it, so the two commit together. */
+export const deleteOtherSessions = (
   db: Database,
   userId: string,
-  keepToken: string
-): Promise<number> => {
-  const keepSessionId = await hashToken(keepToken);
-  const result = await db
+  keepSessionId: string
+) =>
+  db
     .delete(sessions)
     .where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)))
     .returning({ id: sessions.id });
-  return result.length;
-};
+
+/** Statement (not yet run) that deletes every session for a user. Run it in the same `db.batch` as
+ * the credential or status change that prompts it, so the two commit together. */
+export const deleteAllSessions = (db: Database, userId: string) =>
+  db
+    .delete(sessions)
+    .where(eq(sessions.userId, userId))
+    .returning({ id: sessions.id });
 
 /** Deletes every session for a user, including whichever one the caller (an admin) is acting
- * through -- there's no "keep this one" exception, unlike `revokeOtherSessions`. Used when an
+ * through -- there's no "keep this one" exception, unlike `deleteOtherSessions`. Used when an
  * admin suspends/bans an account or explicitly terminates all of a user's sessions; unlike
  * Express's decorative `UserSession` rows, deleting here takes effect immediately since a Hono
  * session row is the live credential `sessionMiddleware` looks up on every request. */
@@ -74,9 +80,6 @@ export const revokeAllSessions = async (
   db: Database,
   userId: string
 ): Promise<number> => {
-  const result = await db
-    .delete(sessions)
-    .where(eq(sessions.userId, userId))
-    .returning({ id: sessions.id });
+  const result = await deleteAllSessions(db, userId);
   return result.length;
 };

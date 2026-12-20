@@ -46,9 +46,9 @@ export const updateSettings = async (
   patch: SettingsTree
 ): Promise<SettingsTree> => {
   const now = new Date();
-
-  for (const { key, value } of flattenLeaves(patch)) {
-    await db
+  // One batch, so a patch that fails part-way leaves every setting as it was.
+  const [first, ...rest] = flattenLeaves(patch).map(({ key, value }) =>
+    db
       .insert(settings)
       .values({
         key,
@@ -60,8 +60,9 @@ export const updateSettings = async (
       .onConflictDoUpdate({
         target: settings.key,
         set: { value, updatedAt: now },
-      });
-  }
+      })
+  );
+  if (first) await db.batch([first, ...rest]);
 
   return getSettings(db);
 };

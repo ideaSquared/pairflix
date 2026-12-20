@@ -1,9 +1,4 @@
-import {
-  householdMembers,
-  pickUsage,
-  subscriptions,
-  type Database,
-} from '@pairflix/db';
+import { pickUsage, subscriptions, type Database } from '@pairflix/db';
 import { and, count, eq, gte } from 'drizzle-orm';
 import { newId } from './id';
 
@@ -83,23 +78,6 @@ export const getEntitlements = async (
     canUseMultiRegion: premium,
     regionLock: premium ? null : FREE_REGION_LOCK,
   };
-};
-
-export const countOwnedHouseholds = async (
-  db: Database,
-  userId: string
-): Promise<number> => {
-  const row = await db
-    .select({ total: count() })
-    .from(householdMembers)
-    .where(
-      and(
-        eq(householdMembers.userId, userId),
-        eq(householdMembers.role, 'owner')
-      )
-    )
-    .get();
-  return row?.total ?? 0;
 };
 
 export const recordPick = async (

@@ -7,6 +7,7 @@ import {
   callApp,
   createLoggedInAdmin,
   createLoggedInUser,
+  failWritesTo,
   getLatestAuthToken,
   loginUser,
   postJson,
@@ -751,6 +752,25 @@ describe('admin routes -- settings', () => {
     expect(second.status).toBe(200);
     expect(second.body.general.siteName).toBe('Pairflix Test');
     expect(second.body.recommendation.llm_rerank).toBe(true);
+  });
+
+  it('applies none of a patch when one of its keys fails to save', async () => {
+    const { cookies } = await createLoggedInAdmin(uniqueEmail());
+    await failWritesTo('settings', 'INSERT', "NEW.key = 'atomic.second'");
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const patched = await postJson(
+      '/api/admin/settings',
+      { atomic: { first: 'saved?', second: 'fails' } },
+      cookies,
+      { method: 'PATCH' }
+    );
+    errorSpy.mockRestore();
+    expect(patched.status).toBe(500);
+    const read = await callApp<Record<string, unknown>>('/api/admin/settings', {
+      cookies,
+    });
+    expect(read.body).not.toHaveProperty('atomic');
   });
 });
 

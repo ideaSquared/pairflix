@@ -21,11 +21,7 @@ import {
   startPortalSession,
   startRealOrMockCheckout,
 } from '../lib/billing';
-import {
-  MAX_OWNED_HOUSEHOLDS,
-  countOwnedHouseholds,
-  getEntitlements,
-} from '../lib/entitlements';
+import { MAX_OWNED_HOUSEHOLDS, getEntitlements } from '../lib/entitlements';
 import { listHistory, setEnjoyed } from '../lib/history';
 import {
   acceptInvite,
@@ -85,8 +81,8 @@ householdsRoutes.post(
     const userId = authedUserId(c);
     const input = c.req.valid('json');
     const db = createDb(c.env.DB);
-    const ownedCount = await countOwnedHouseholds(db, userId);
-    if (ownedCount >= MAX_OWNED_HOUSEHOLDS) {
+    const household = await createForOwner(db, userId, input.name || null);
+    if (!household) {
       return c.json(
         {
           error: 'household_limit_reached',
@@ -95,7 +91,6 @@ householdsRoutes.post(
         403
       );
     }
-    const household = await createForOwner(db, userId, input.name || null);
     return c.json({ household }, 201);
   }
 );

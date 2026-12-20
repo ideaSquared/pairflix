@@ -5,6 +5,7 @@ import { MAX_OWNED_HOUSEHOLDS } from '../lib/entitlements';
 import {
   callApp,
   createLoggedInUser,
+  failWritesTo,
   getCsrfToken,
   mockExternalApis,
   postJson,
@@ -478,6 +479,25 @@ describe('household CRUD + invites', () => {
     );
     expect(result.status).toBe(403);
     expect(result.body.error).toBe('household_limit_reached');
+  });
+
+  it('lets concurrent creates reach the cap but never pass it', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+
+    const results = await Promise.all(
+      Array.from({ length: MAX_OWNED_HOUSEHOLDS + 3 }, () =>
+        postJson('/api/households', {}, cookies)
+      )
+    );
+
+    expect(results.filter(r => r.status === 201)).toHaveLength(
+      MAX_OWNED_HOUSEHOLDS
+    );
+    expect(results.filter(r => r.status === 403)).toHaveLength(3);
+    const listed = await callApp<{ households: unknown[] }>('/api/households', {
+      cookies,
+    });
+    expect(listed.body.households).toHaveLength(MAX_OWNED_HOUSEHOLDS);
   });
 
   it('does not count membership in someone else households toward the cap', async () => {
@@ -1070,6 +1090,28 @@ describe('POST /api/households/:id/picks/:tmdbId/commit', () => {
     expect(event?.kind).toBe('accepted');
     expect(event?.user_id).toBe(userId);
     expect(event?.tmdb_id).toBe(MOVIE_A.id);
+  });
+
+  it('records no watched-together row when the pick event cannot be saved', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const householdId = await createHousehold(cookies);
+    await failWritesTo('pick_events', 'INSERT');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    mockExternalApis(DEFAULT_MOVIES);
+    const result = await postJson(
+      `/api/households/${householdId}/picks/${MOVIE_A.id}/commit`,
+      { mediaType: 'movie', mood: 'funny', minutes: 120 },
+      cookies
+    );
+    errorSpy.mockRestore();
+    expect(result.status).toBe(500);
+    const watched = await env.DB.prepare(
+      'SELECT count(*) AS total FROM watched_together WHERE household_id = ?1'
+    )
+      .bind(householdId)
+      .first<{ total: number }>();
+    expect(watched?.total).toBe(0);
   });
 });
 

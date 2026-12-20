@@ -7,8 +7,8 @@ import { randomToken } from './id';
 import {
   FAILED_ATTEMPT_LIMIT,
   LOCKOUT_MS,
+  deleteOtherSessions,
   revokeAllSessions,
-  revokeOtherSessions,
 } from './session';
 
 const db = createDb(env.DB);
@@ -48,7 +48,7 @@ describe('lockout constants', () => {
   });
 });
 
-describe('revokeOtherSessions', () => {
+describe('deleteOtherSessions', () => {
   it('deletes every session except the kept one and returns the count removed', async () => {
     const user = await makeUser();
     const keep = await addSession(user);
@@ -57,8 +57,8 @@ describe('revokeOtherSessions', () => {
     const otherUser = await makeUser();
     const otherSession = await addSession(otherUser);
 
-    const removed = await revokeOtherSessions(db, user, keep);
-    expect(removed).toBe(2);
+    const removed = await deleteOtherSessions(db, user, await hashToken(keep));
+    expect(removed).toHaveLength(2);
 
     const remaining = await db
       .select({ id: sessions.id })

@@ -443,3 +443,28 @@ export const mockExternalApis = (
   }) as typeof fetch;
   return capturedUrls;
 };
+
+const failingTriggers: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    failingTriggers
+      .splice(0)
+      .map(name => env.DB.prepare(`DROP TRIGGER IF EXISTS ${name}`).run())
+  );
+});
+
+/** Makes every `operation` on `table` (or only the rows matching the SQL `when` condition, which
+ * can read `NEW`/`OLD`) fail for the rest of the current test, through a SQLite trigger that aborts
+ * the statement. Proves a multi-write is atomic: the write that fails must take the other writes of
+ * its batch down with it. */
+export const failWritesTo = async (
+  table: string,
+  operation: 'INSERT' | 'UPDATE' | 'DELETE',
+  when?: string
+): Promise<void> => {
+  const name = `fail_${table}_${operation.toLowerCase()}`;
+  await env.DB.prepare(
+    `CREATE TRIGGER ${name} BEFORE ${operation} ON ${table} ${when ? `WHEN ${when} ` : ''}BEGIN SELECT RAISE(ABORT, 'forced failure'); END`
+  ).run();
+  failingTriggers.push(name);
+};
