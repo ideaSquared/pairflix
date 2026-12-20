@@ -29,7 +29,7 @@ import {
 import { isUniqueConstraintViolation } from '../lib/dbErrors';
 import { sendVerificationEmail } from '../lib/email';
 import { randomToken } from '../lib/id';
-import { revokeOtherSessions } from '../lib/session';
+import { deleteOtherSessions } from '../lib/session';
 import { buildOnboardingDeck, submitOnboarding } from '../lib/tasteOnboarding';
 import { verifySecondFactor } from '../lib/two-factor';
 import { authedUserId, requireAuth } from '../middleware/auth';
@@ -173,14 +173,19 @@ meRoutes.post(
       return c.json({ error: 'Invalid or expired code' }, 401);
     }
 
-    await db
+    // One batch, so the other devices are signed out exactly when 2FA goes off, never later.
+    const disableTotp = db
       .update(users)
       .set({ totpEnabled: false, totpSecret: null, totpBackupCodes: null })
       .where(eq(users.id, userId));
-
     const currentSessionId = getCookie(c, 'session');
     if (currentSessionId) {
-      await revokeOtherSessions(db, userId, currentSessionId);
+      await db.batch([
+        disableTotp,
+        deleteOtherSessions(db, userId, await hashToken(currentSessionId)),
+      ]);
+    } else {
+      await disableTotp;
     }
 
     await auditInfo(db, '2FA disabled', 'auth', { userId, email: user.email });
@@ -319,20 +324,23 @@ meRoutes.post(
       return c.json({ error: 'Current password is incorrect' }, 401);
     }
 
-    await db.batch([
-      db
-        .update(users)
-        .set({
-          passwordHash: await hashPassword(input.newPassword),
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, userId)),
-      invalidateRecoveryTokens(db, userId),
-    ]);
-
+    const updatePassword = db
+      .update(users)
+      .set({
+        passwordHash: await hashPassword(input.newPassword),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+    // One batch, so the other devices are signed out exactly when the new password lands, never later.
     const currentSessionId = getCookie(c, 'session');
     if (currentSessionId) {
-      await revokeOtherSessions(db, userId, currentSessionId);
+      await db.batch([
+        updatePassword,
+        invalidateRecoveryTokens(db, userId),
+        deleteOtherSessions(db, userId, await hashToken(currentSessionId)),
+      ]);
+    } else {
+      await db.batch([updatePassword, invalidateRecoveryTokens(db, userId)]);
     }
 
     await auditInfo(db, 'Password changed', 'auth', { userId });

@@ -1,10 +1,11 @@
 import { env } from 'cloudflare:workers';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentTotpCode } from '../lib/totp';
 import {
   callApp,
   createLoggedInUser,
   enrollTotp,
+  failWritesTo,
   getCsrfToken,
   getLatestAuthToken,
   loginUser,
@@ -200,6 +201,33 @@ describe('2FA enroll / verify / login / disable', () => {
 
     const login = await loginUser(email, PASSWORD);
     expect(login.status).toBe(200);
+  });
+});
+
+describe('2FA disable atomicity', () => {
+  it('leaves 2FA on when the other sessions cannot be signed out', async () => {
+    const email = uniqueEmail();
+    const { cookies } = await createLoggedInUser(email);
+    const { secret, cookies: enrolled } = await enrollTotp(cookies);
+    const other = (
+      await loginUser(email, PASSWORD, await currentTotpCode(secret))
+    ).cookies;
+    await failWritesTo('sessions', 'DELETE');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const failed = await postJson(
+      '/api/me/2fa/disable',
+      { currentPassword: PASSWORD, code: await currentTotpCode(secret) },
+      enrolled
+    );
+    errorSpy.mockRestore();
+    expect(failed.status).toBe(500);
+    expect((await callApp('/api/auth/me', { cookies: other })).status).toBe(
+      200
+    );
+    const login = await loginUser(email, PASSWORD);
+    expect(login.status).toBe(401);
+    expect(login.body).toEqual({ error: 'TOTP code required' });
   });
 });
 
@@ -439,6 +467,26 @@ describe('profile updates', () => {
 
     const reloginNewPassword = await loginUser(email, 'NewStr0ngPass1');
     expect(reloginNewPassword.status).toBe(200);
+  });
+
+  it('password change keeps the old password when other sessions cannot be revoked', async () => {
+    const email = uniqueEmail();
+    const { cookies: sessionA } = await createLoggedInUser(email);
+    const sessionB = (await loginUser(email, PASSWORD)).cookies;
+    await failWritesTo('sessions', 'DELETE');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const changed = await postJson(
+      '/api/me/password',
+      { currentPassword: PASSWORD, newPassword: 'NewStr0ngPass1' },
+      sessionA
+    );
+    errorSpy.mockRestore();
+    expect(changed.status).toBe(500);
+    expect((await callApp('/api/auth/me', { cookies: sessionB })).status).toBe(
+      200
+    );
+    expect((await loginUser(email, PASSWORD)).status).toBe(200);
   });
 
   it('password change retires an outstanding email-change link', async () => {

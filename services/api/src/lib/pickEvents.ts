@@ -26,7 +26,18 @@ export const recordPickEvent = async (
   input: RecordPickEventInput
 ): Promise<{ id: string }> => {
   const id = newId('pickevent');
-  await db.insert(pickEvents).values({
+  await insertPickEvent(db, id, input);
+  return { id };
+};
+
+/** Statement (not yet run) that records a pick event under `id`. Run it in the same `db.batch` as
+ * a write it must commit with (`lib/recommendation.ts`'s `commitPick`). */
+export const insertPickEvent = (
+  db: Database,
+  id: string,
+  input: RecordPickEventInput
+) =>
+  db.insert(pickEvents).values({
     id,
     householdId: input.householdId,
     userId: input.userId ?? null,
@@ -39,5 +50,3 @@ export const recordPickEvent = async (
     region: input.region ?? null,
     occurredAt: new Date(),
   });
-  return { id };
-};

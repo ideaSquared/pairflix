@@ -23,6 +23,7 @@ import { newId, randomToken } from '../lib/id';
 import {
   FAILED_ATTEMPT_LIMIT,
   LOCKOUT_MS,
+  deleteAllSessions,
   endSession,
   startSession,
 } from '../lib/session';
@@ -674,6 +675,9 @@ authRoutes.post(
           totpEnabled: users.totpEnabled,
         }),
       invalidateRecoveryTokens(db, claimed.userId),
+      // Password reset means every prior session is untrusted -- sign the whole account out in
+      // the same transaction as the new password, whatever the account's status.
+      deleteAllSessions(db, claimed.userId),
     ]);
     const updated = updatedRows[0];
     if (!updated)
@@ -709,8 +713,6 @@ authRoutes.post(
       );
     }
 
-    // Password reset means every prior session is untrusted -- sign the whole account out.
-    await db.delete(sessions).where(eq(sessions.userId, claimed.userId));
     // The emailed link proves only the inbox, so an account with 2FA signs in through /login for its code.
     if (updated.totpEnabled) {
       return c.json({

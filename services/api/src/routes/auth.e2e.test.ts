@@ -7,6 +7,7 @@ import {
   callApp,
   createLoggedInUser,
   enrollTotp,
+  failWritesTo,
   getCsrfToken,
   getLatestAuthToken,
   getLatestAuthTokenId,
@@ -817,6 +818,42 @@ describe('POST /api/auth/reset-password', () => {
       password: 'NewStr0ngPass456',
     });
     expect(reset.status).toBe(403);
+  });
+
+  it('signs a suspended account out everywhere when its password is reset', async () => {
+    const email = uniqueEmail();
+    const { userId } = await createLoggedInUser(email);
+    const token = await forgotPasswordAndCaptureToken(email);
+    await suspendDirectly(userId);
+
+    const reset = await postJson('/api/auth/reset-password', {
+      token,
+      password: 'NewStr0ngPass456',
+    });
+    expect(reset.status).toBe(403);
+    const remaining = await env.DB.prepare(
+      'SELECT count(*) AS total FROM sessions WHERE user_id = ?1'
+    )
+      .bind(userId)
+      .first<{ total: number }>();
+    expect(remaining?.total).toBe(0);
+  });
+
+  it('keeps the old password when the sessions cannot be revoked', async () => {
+    const email = uniqueEmail();
+    await createLoggedInUser(email);
+    const token = await forgotPasswordAndCaptureToken(email);
+    await failWritesTo('sessions', 'DELETE');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const reset = await postJson('/api/auth/reset-password', {
+      token,
+      password: 'NewStr0ngPass456',
+    });
+    errorSpy.mockRestore();
+    expect(reset.status).toBe(500);
+    expect((await loginUser(email, 'Str0ngPass123')).status).toBe(200);
+    expect((await loginUser(email, 'NewStr0ngPass456')).status).toBe(401);
   });
 
   it('rejects a reset for a still-pending (non-forced) account, granting no session', async () => {

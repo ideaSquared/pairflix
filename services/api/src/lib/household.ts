@@ -4,8 +4,9 @@ import {
   householdMembers,
   type Database,
 } from '@pairflix/db';
-import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { hashToken } from './crypto';
+import { MAX_OWNED_HOUSEHOLDS } from './entitlements';
 import { GoneError } from './errors';
 import { newId, randomToken } from './id';
 
@@ -97,24 +98,41 @@ export const listForUser = async (
   });
 };
 
+/** Creates a household owned by `ownerUserId`, or returns null when they already own
+ * `MAX_OWNED_HOUSEHOLDS`. The count and the insert are one statement inside one batch, so
+ * concurrent creates can't each pass the check and overshoot the cap. */
 export const createForOwner = async (
   db: Database,
   ownerUserId: string,
   name: string | null
-): Promise<HouseholdSummary> => {
+): Promise<HouseholdSummary | null> => {
   const householdId = newId('household');
   const now = new Date();
-  await db.batch([
+  const ownedCount = db
+    .select({ total: count() })
+    .from(householdMembers)
+    .where(
+      and(
+        eq(householdMembers.userId, ownerUserId),
+        eq(householdMembers.role, 'owner')
+      )
+    );
+  // INSERT ... SELECT lists every column in table order: id, name, created_at, updated_at for
+  // `households`; household_id, user_id, role, joined_at for `household_members`.
+  const [created] = await db.batch([
     db
       .insert(households)
-      .values({ id: householdId, name, createdAt: now, updatedAt: now }),
-    db.insert(householdMembers).values({
-      householdId,
-      userId: ownerUserId,
-      role: 'owner',
-      joinedAt: now,
-    }),
+      .select(
+        sql`select ${householdId}, ${name}, ${now.getTime()}, ${now.getTime()} where (${ownedCount}) < ${MAX_OWNED_HOUSEHOLDS}`
+      )
+      .returning({ id: households.id }),
+    db
+      .insert(householdMembers)
+      .select(
+        sql`select ${householdId}, ${ownerUserId}, 'owner', ${now.getTime()} where exists (select 1 from ${households} where ${households.id} = ${householdId})`
+      ),
   ]);
+  if (!created[0]) return null;
   return {
     id: householdId,
     name,

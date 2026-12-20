@@ -29,7 +29,7 @@ import {
   type LlmRerankResult,
   type LlmTasteProfile,
 } from './llm';
-import { recordPickEvent } from './pickEvents';
+import { insertPickEvent } from './pickEvents';
 import { cacheContentDetails, getCachedProviders } from './providers';
 import { summariseTasteProfile } from './tasteSummary';
 import { NEUTRAL_ERA_WEIGHT, NEUTRAL_TONE_WEIGHT } from './tasteWeights';
@@ -785,7 +785,9 @@ export const commitPick = async (
   request: CommitPickRequest
 ): Promise<{ id: string }> => {
   const id = newId('watchedtogether');
-  await Promise.all([
+  // The watched-together row and its 'accepted' event commit together or not at all, so the
+  // acceptance-rate KPI never counts a pick that history doesn't show (or the reverse).
+  await db.batch([
     db.insert(watchedTogether).values({
       id,
       householdId,
@@ -796,7 +798,7 @@ export const commitPick = async (
       moodAtPick: request.mood ?? null,
       minutesBudgetAtPick: request.minutes ?? null,
     }),
-    recordPickEvent(db, {
+    insertPickEvent(db, newId('pickevent'), {
       householdId,
       userId,
       tmdbId,
@@ -805,6 +807,8 @@ export const commitPick = async (
       mood: request.mood ?? null,
       minutesBudget: request.minutes ?? null,
     }),
+  ]);
+  await Promise.all([
     // Populates/refreshes the `content` cache row (providers, then title/year/runtime/poster) for
     // this title -- previously only `lib/providerLaunch.ts` ever wrote to `content`, so a pick
     // committed without a provider-launch happening first left `lib/history.ts`'s join with
