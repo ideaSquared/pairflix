@@ -247,13 +247,16 @@ export const updateUser = async (
   // to inspecting the DB-level unique-constraint violation (same convention as
   // routes/me.ts's username-update handler) rather than letting it surface as a 500.
   try {
-    const updated = await db
+    const update = db
       .update(users)
       .set({ ...input, updatedAt: new Date() })
       .where(eq(users.id, userId))
-      .returning(adminUserColumns)
-      .get();
-    return updated ?? null;
+      .returning(adminUserColumns);
+    // A changed address also retires reset and email-change links sent before the change.
+    const [updatedRows] = input.email
+      ? await db.batch([update, invalidateRecoveryTokens(db, userId)])
+      : await db.batch([update]);
+    return updatedRows[0] ?? null;
   } catch (error) {
     if (!isUniqueConstraintViolation(error)) throw error;
     const message = constraintErrorMessage(error);
