@@ -1601,6 +1601,19 @@ describe('POST /api/households/:id/picks/:tmdbId/launch', () => {
     expect(result.status).toBe(404);
     expect(result.body).toEqual({ error: 'provider_not_available' });
   });
+
+  it('rejects a provider slug with no letters or digits', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const householdId = await createHousehold(cookies);
+
+    mockExternalApis(DEFAULT_MOVIES);
+    const result = await postJson(
+      `/api/households/${householdId}/picks/${MOVIE_B.id}/launch`,
+      { providerSlug: '!!!', mediaType: 'movie' },
+      cookies
+    );
+    expect(result.status).toBe(400);
+  });
 });
 
 describe('POST /api/households/:id/pick-events', () => {
