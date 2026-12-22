@@ -5,7 +5,7 @@ Behavioral guidelines to reduce common LLM coding mistakes, plus the Pairflix-sp
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
 > **Cloudflare stack — ADR 0001.** Pairflix runs on **pnpm + Turborepo**, `apps/*` + `services/*` +
-> `packages/*`, a **Hono** Worker API, **Drizzle + D1**, **R2**, and **Cloudflare Pages** frontends —
+> `packages/*`, a **Hono** Worker API, **Drizzle + D1**, **R2**, and **Workers static assets** frontends —
 > mirroring the `creatorgrid` sibling repo. The re-platform off Express + Sequelize + Postgres is
 > code-complete (`docs/roadmap.md` tracks phase history); provisioning real Cloudflare infrastructure
 > (a live D1 database, an actual `wrangler deploy`) is the remaining step, documented as a known gap
@@ -120,7 +120,7 @@ Extend along the existing seams. Don't introduce parallel structures.
 - **API:** Hono on Cloudflare Workers
 - **Data:** Drizzle ORM on Cloudflare D1 (SQLite); R2 for blobs
 - **Auth:** opaque session cookie in D1 + PBKDF2 (Web Crypto) + double-submit CSRF
-- **Frontend:** React 18/19, Vite, vanilla-extract, React Query, React Router — on Cloudflare Pages
+- **Frontend:** React 18/19, Vite, vanilla-extract, React Query, React Router — on Workers static assets
 - **Tests:** Vitest everywhere -- `@cloudflare/vitest-plugin` for `services/api`; jsdom +
   React Testing Library for the frontend workspaces
 - **External:** TMDb (titles + providers), Anthropic API (LLM re-rank, opt-in), Stripe (deferred)
@@ -133,8 +133,8 @@ pnpm workspaces + Turborepo. Layout mirrors `adopt-dont-shop` / `creatorgrid`:
 
 ```
 pairflix/
-├── apps/client/        # user SPA (Vite + React) on Pages — wrangler.jsonc
-├── apps/admin/         # admin SPA on Pages — wrangler.jsonc
+├── apps/client/        # user SPA (Vite + React) on Workers static assets — wrangler.jsonc
+├── apps/admin/         # admin SPA on Workers static assets — wrangler.jsonc
 ├── services/api/       # Hono Worker — wrangler.jsonc (routes / middleware / lib)
 ├── packages/db/        # Drizzle schema + client + SQL migrations
 ├── packages/lib.components/   # shared UI primitives
@@ -148,7 +148,7 @@ Run from repo root unless stated.
 
 ```bash
 pnpm install                     # install every workspace
-pnpm dev                         # turbo: Worker + both Pages apps in parallel
+pnpm dev                         # turbo: Worker + both SPA apps in parallel
 pnpm --filter @pairflix/api dev  # just the Worker (wrangler dev, :8787)
 pnpm build                       # turbo build
 pnpm test                        # turbo test (vitest)
@@ -289,7 +289,7 @@ Request → Hono route module → middleware → lib (business logic) → Drizzl
 
 ---
 
-## Frontend Patterns (React + Vite on Pages)
+## Frontend Patterns (React + Vite on Workers static assets)
 
 The product targets WCAG 2.2 AA.
 
