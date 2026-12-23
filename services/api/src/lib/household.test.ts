@@ -20,6 +20,7 @@ import {
 import { hashToken } from './crypto';
 import { MAX_OWNED_HOUSEHOLDS } from './entitlements';
 import { newId, randomToken } from './id';
+import { failWritesTo } from '../test/test-helpers';
 
 const db = createDb(env.DB);
 
@@ -270,6 +271,25 @@ describe('acceptInvite', () => {
       InviteInvalidError
     );
     expect(await isMember(db, householdId, second)).toBe(false);
+  });
+
+  it('leaves the invite unaccepted when the membership cannot be saved', async () => {
+    const owner = await makeUser();
+    const joiner = await makeUser();
+    const { id: householdId } = await createOwned(owner, null);
+    const invite = await createInvite(db, householdId, owner, null);
+    await failWritesTo('household_members', 'INSERT');
+
+    await expect(acceptInvite(db, invite.token, joiner)).rejects.toThrow();
+
+    expect(await isMember(db, householdId, joiner)).toBe(false);
+    const row = await db
+      .select()
+      .from(householdInvites)
+      .where(eq(householdInvites.id, invite.id))
+      .get();
+    expect(row?.acceptedAt).toBeNull();
+    expect(row?.acceptedBy).toBeNull();
   });
 
   it('throws InviteInvalidError for unknown and expired tokens', async () => {

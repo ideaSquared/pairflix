@@ -186,34 +186,47 @@ export const acceptInvite = async (
   token: string,
   userId: string
 ): Promise<{ householdId: string }> => {
-  // Claim the invite first: only the request whose conditional update marks it accepted may join,
-  // so two users racing for one invite cannot both get in.
+  // Claim the invite and join in one batch: only the request whose conditional update marks it
+  // accepted may join, so two users racing for one invite cannot both get in, and a failed join
+  // rolls the claim back so the invite stays usable.
   const now = new Date();
-  const invite = await db
-    .update(householdInvites)
-    .set({ acceptedAt: now, acceptedBy: userId })
-    .where(
-      and(
-        eq(householdInvites.token, await hashToken(token)),
-        isNull(householdInvites.acceptedAt),
-        gt(householdInvites.expiresAt, now)
+  const tokenHash = await hashToken(token);
+  const claimedByThisRequest = and(
+    eq(householdInvites.token, tokenHash),
+    eq(householdInvites.acceptedBy, userId),
+    eq(householdInvites.acceptedAt, now)
+  );
+  const [claimed] = await db.batch([
+    db
+      .update(householdInvites)
+      .set({ acceptedAt: now, acceptedBy: userId })
+      .where(
+        and(
+          eq(householdInvites.token, tokenHash),
+          isNull(householdInvites.acceptedAt),
+          gt(householdInvites.expiresAt, now)
+        )
       )
-    )
-    .returning({ householdId: householdInvites.householdId })
-    .get();
+      .returning({ householdId: householdInvites.householdId }),
+    // onConflictDoNothing: the user may already belong to the household (the owner opening their
+    // own invite), and an existing row must not be downgraded.
+    db
+      .insert(householdMembers)
+      .select(
+        db
+          .select({
+            householdId: householdInvites.householdId,
+            userId: sql<string>`${userId}`.as('user_id'),
+            role: sql<'member'>`'member'`.as('role'),
+            joinedAt: sql<Date>`${now.getTime()}`.as('joined_at'),
+          })
+          .from(householdInvites)
+          .where(claimedByThisRequest)
+      )
+      .onConflictDoNothing(),
+  ]);
+  const invite = claimed[0];
   if (!invite) throw new InviteInvalidError();
-
-  // onConflictDoNothing: the user may already belong to the household (the owner opening their own
-  // invite), and an existing row must not be downgraded.
-  await db
-    .insert(householdMembers)
-    .values({
-      householdId: invite.householdId,
-      userId,
-      role: 'member',
-      joinedAt: now,
-    })
-    .onConflictDoNothing();
 
   return { householdId: invite.householdId };
 };

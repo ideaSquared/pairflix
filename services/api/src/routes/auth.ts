@@ -7,7 +7,7 @@ import {
   ResetPasswordRequestSchema,
   VerifyEmailRequestSchema,
 } from '@pairflix/lib.validation';
-import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { auditInfo } from '../lib/audit';
@@ -431,10 +431,11 @@ authRoutes.post(
         ? { email: row.newEmail, emailVerified: true }
         : { emailVerified: true };
 
-    // Claim the token before applying it: only the request whose conditional update flips it to
-    // consumed may change the account, so a concurrent submission of the same link gets a 400.
+    // Claim the token and apply it in one batch: only the request whose conditional update flips it
+    // to consumed may change the account, so a concurrent submission of the same link gets a 400,
+    // and a failed account write rolls the claim back so the link stays usable.
     const now = new Date();
-    const claimed = await db
+    const claimToken = db
       .update(authTokens)
       .set({ consumedAt: now })
       .where(
@@ -444,22 +445,36 @@ authRoutes.post(
           gt(authTokens.expiresAt, now)
         )
       )
-      .returning({ id: authTokens.id })
-      .get();
-    if (!claimed) {
-      return c.json({ error: 'Invalid or expired verification link' }, 400);
-    }
-
+      .returning({ id: authTokens.id });
     const updateUser = db
       .update(users)
       .set(updates)
-      .where(eq(users.id, row.userId))
+      .where(
+        and(
+          eq(users.id, row.userId),
+          exists(
+            db
+              .select({ id: authTokens.id })
+              .from(authTokens)
+              .where(
+                and(eq(authTokens.id, row.id), eq(authTokens.consumedAt, now))
+              )
+          )
+        )
+      )
       .returning({ id: users.id, email: users.email });
     // A changed address also retires reset and email-change links sent before the change.
-    const [updatedRows] =
+    const [claimedRows, updatedRows] =
       row.purpose === 'change_email'
-        ? await db.batch([updateUser, invalidateRecoveryTokens(db, row.userId)])
-        : await db.batch([updateUser]);
+        ? await db.batch([
+            claimToken,
+            updateUser,
+            invalidateRecoveryTokens(db, row.userId),
+          ])
+        : await db.batch([claimToken, updateUser]);
+    if (!claimedRows[0]) {
+      return c.json({ error: 'Invalid or expired verification link' }, 400);
+    }
     const verified = updatedRows[0];
     if (verified) {
       await auditInfo(db, 'Email verified', 'auth', {
