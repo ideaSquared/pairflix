@@ -232,6 +232,25 @@ describe('POST /api/auth/verify-email', () => {
     expect(results.map(r => r.status).sort()).toEqual([200, 400]);
   });
 
+  it('leaves the token unconsumed when the account cannot be updated', async () => {
+    const email = uniqueEmail();
+    const { userId } = await registerUser(email, 'Str0ngPass123');
+    const token = await getLatestAuthToken(userId, 'verify_email');
+    await failWritesTo('users', 'UPDATE');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await postJson('/api/auth/verify-email', { token });
+    errorSpy.mockRestore();
+    expect(result.status).toBe(500);
+
+    const stored = await env.DB.prepare(
+      'SELECT consumed_at FROM auth_tokens WHERE id = ?1'
+    )
+      .bind(await hashToken(token))
+      .first<{ consumed_at: number | null }>();
+    expect(stored?.consumed_at).toBeNull();
+  });
+
   it('leaves a change-email token usable after a 409 for a since-claimed address', async () => {
     const email = uniqueEmail();
     const newEmail = uniqueEmail();
