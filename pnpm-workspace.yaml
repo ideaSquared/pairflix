@@ -10,6 +10,12 @@ overrides:
   'sharp@<0.35.5': '0.35.5'
   'zod@<=4.6.6': '4.6.7'
   'ws@<8.23.0': '8.23.0'
+  # @vanilla-extract/css still asks for css-what ^6.1.0, which has no patched release. Build-time only:
+  # remove this once vanilla-extract moves to css-what 8.
+  'css-what@<8.1.0': '8.1.0'
+  # Storybook 10's docgen plugin asks for glob ^13, whose minimatch 10 has no patched release. Dev-only:
+  # remove this once Storybook is on 11, which no longer uses glob.
+  'glob@<14.0.6': '14.0.9'
 
 allowBuilds:
   esbuild: true
