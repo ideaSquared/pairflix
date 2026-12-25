@@ -134,6 +134,19 @@ describe('resolveProviderLaunch', () => {
     ).rejects.toBeInstanceOf(ProviderNotAvailableError);
   });
 
+  it('throws ProviderNotAvailableError when the slug has no letters or digits', async () => {
+    const tmdbId = nextTmdbId();
+    await seedFreshCache(tmdbId, 'GB', {
+      flatrate: [provider('Netflix')],
+      link: 'https://x',
+    });
+    globalThis.fetch = vi.fn();
+
+    await expect(
+      resolveProviderLaunch(env, db, tmdbId, 'movie', '!!!', 'GB')
+    ).rejects.toBeInstanceOf(ProviderNotAvailableError);
+  });
+
   it('throws ProviderNotAvailableError when a provider matches but the region has no watch link', async () => {
     const tmdbId = nextTmdbId();
     await seedFreshCache(tmdbId, 'GB', { flatrate: [provider('Netflix')] });

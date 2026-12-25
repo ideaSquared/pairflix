@@ -65,7 +65,11 @@ export const HistoryPatchRequestSchema = z.object({
 export type HistoryPatchRequest = z.infer<typeof HistoryPatchRequestSchema>;
 
 export const ProviderLaunchRequestSchema = z.object({
-  providerSlug: z.string().trim().min(1, 'providerSlug is required'),
+  providerSlug: z
+    .string()
+    .trim()
+    .min(1, 'providerSlug is required')
+    .regex(/[a-z0-9]/i, 'providerSlug must contain a letter or digit'),
   mediaType: z.enum(['movie', 'tv']),
   region: RegionSchema.optional(),
 });
