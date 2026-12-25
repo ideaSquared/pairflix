@@ -12,6 +12,7 @@
 - [**Product Requirements**](./prd.md) — what Pairflix is (household decision layer) and is not
 - [**Roadmap**](./roadmap.md) — real code state, the re-platform phases, path to alpha
 - [**Database schema**](./db-schema.md) — the D1 / Drizzle schema
+- [**API reference**](./api-docs.md) — every endpoint, its input and what it returns
 - [**Development setup**](./dev-setup.md) — pnpm + wrangler + local D1
 - [**Decision log**](./decision-log.md) — decision history (recent decisions live as ADRs)
 
@@ -38,7 +39,7 @@ Until the cutover phase lands, the code still lives in `backend/`, `app.client/`
 
 These describe the retired two-user watchlist product and the old npm/Docker stack:
 
-- `api-docs.md`, `testing-strategy.md`, `admin-auth-improvements.md`, `account-creation.md`
+- `testing-strategy.md`, `admin-auth-improvements.md`, `account-creation.md`
 - `component-deduplication-summary.md`, `datatable-migration-guide.md`
 - `phase-3-completion-summary.md`, `phase3-implementation-plan.md`, `phase3/`
 
