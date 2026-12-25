@@ -1,70 +1,111 @@
 ---
 name: new-backend-feature
-description: Use when adding a new domain to the Pairflix backend (a new resource with its own routes, controller, service, model, and tests). Walks through the layering, registration, and migration steps so the feature lands on all the right seams.
+description: Use when adding a new domain or resource to the Pairflix API (services/api, a Hono Worker on D1) that needs its own table, validation, business logic, routes and tests. Covers where each part goes, how it is registered, and how to check it.
 ---
 
 # Adding a new backend feature
 
-Pairflix backend layers are: **routes → controllers → services → models**. Every new domain follows the same shape so the codebase stays grep-able. This skill assumes you have a domain name (e.g. `recommendation`) and know the endpoints you want to expose.
+A request goes **route → middleware → lib → Drizzle → D1**. Work in the order below, with a `notes` domain as the example.
+Skip a step the feature does not need. `routes/households.ts` and `lib/history.ts` are good real examples.
 
-## 1. Model + migration first
+## 1. Table and migration (`packages/db`)
 
-If the feature owns persistent state:
+1. Add the table to `packages/db/src/schema.ts`, with an index on every column you filter or join on. Column types follow
+   the "Drizzle & D1" section of `.claude/CLAUDE.md`.
+2. Export the table and its row type from `packages/db/src/index.ts`.
+3. Run `pnpm --filter @pairflix/db db:generate` and read the SQL it writes to `packages/db/migrations/`. Never edit a
+   migration that has shipped; add another.
+4. Document the table in `docs/db-schema.md` in the same PR.
 
-1. Create `backend/src/models/<PascalCase>.ts`. Use TypeScript enums for status fields. JSONB for flexible payloads. Indexes on every column you'll filter on.
-2. Register the model in `backend/src/models/index.ts` (both the import + the `models` map). Define associations next to the other association blocks.
-3. Add a migration at `backend/src/db/migrations/<NNN>-<verb>-<name>.ts` with **both `up` and `down`** wrapped in a transaction. Number sequentially.
-4. Update `docs/db-schema.md` in the same change.
+The API tests apply the migrations themselves. For `wrangler dev`, run `pnpm --filter @pairflix/api db:migrate:local`.
 
-## 2. Service
+## 2. Validation (`packages/lib.validation`)
 
-`backend/src/services/<domain>.service.ts` — all business logic. Pure-ish; no `req`/`res`. Throw the custom error classes from `backend/src/utils/` rather than returning error tuples. Co-locate `<domain>.service.test.ts`.
-
-Service test minimum: one happy path + one failure mode.
-
-## 3. Controller
-
-`backend/src/controllers/<domain>.controller.ts` — thin. Parse `req`, call service, send response with status. No business logic, no Sequelize calls.
+Add the request schemas to `src/schemas/<domain>.ts`, and export a new file from `src/index.ts`. The API has no zod
+dependency of its own, and the frontends share these types.
 
 ```ts
-export const pickForHousehold = async (req: Request, res: Response) => {
-  const result = await recommendationService.pickForHousehold({
-    householdId: req.params.id,
-    ...req.body,
-  });
-  res.status(200).json({ data: result });
+export const CreateNoteRequestSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Enter a note')
+    .max(500, 'Use at most 500 characters'),
+});
+export type CreateNoteRequest = z.infer<typeof CreateNoteRequestSchema>;
+```
+
+## 3. Business logic (`services/api/src/lib/<domain>.ts`)
+
+- Take `db: Database` as the first argument. Never create a client here or keep one at module level.
+- Throw a class from `lib/errors.ts` for an expected failure; `onError` in `src/index.ts` turns it into the response. A 4xx
+  message goes to the caller, so make it a fixed code (`note_not_found`), never text built from user data.
+- Create ids with `newId('<prefix>')`.
+- D1 has no interactive transactions. Put writes that must succeed together in one `db.batch([...])`.
+- Scope every query to the household or user. Knowing an id is not permission to read the row.
+
+```ts
+export const getNote = async (
+  db: Database,
+  householdId: string,
+  noteId: string
+): Promise<NoteRow> => {
+  const note = await db
+    .select()
+    .from(notes)
+    .where(and(eq(notes.id, noteId), eq(notes.householdId, householdId)))
+    .get();
+  if (!note) throw new NotFoundError('note_not_found');
+  return note;
 };
 ```
 
-## 4. Routes
+## 4. Routes (`services/api/src/routes/`)
 
-`backend/src/routes/<domain>.routes.ts` — wire middleware + controller. Mount auth explicitly on protected routes.
+Routes read the input, call `lib` and return. They hold no business logic and do not catch errors to remap them.
 
 ```ts
-const router = Router();
-router.post('/:id/pick', authMiddleware, pickForHousehold);
-export default router;
+// In routes/households.ts, whose router already runs requireAuth
+householdsRoutes.post(
+  '/:id/notes',
+  requireHouseholdMember,
+  validate('json', CreateNoteRequestSchema),
+  async c => {
+    const db = createDb(c.env.DB);
+    const note = await createNote(
+      db,
+      c.req.param('id'),
+      authedUserId(c),
+      c.req.valid('json')
+    );
+    return c.json({ data: note }, 201);
+  }
+);
 ```
 
-Register the router in `backend/src/app.ts` under `/api/v1/<plural>`.
+- A household-scoped resource goes in `routes/households.ts`. Any other domain gets its own `routes/<domain>.ts`: export a
+  `new Hono<AppEnv>()`, call `.use('*', requireAuth)` on it, and mount it in `src/index.ts` with
+  `app.route('/api/<plural>', <domain>Routes)`.
+- `requireAuth` only proves who is calling. Add `requireHouseholdMember` or `requireHouseholdOwner` (they read the `:id`
+  param), or `requireAdmin`, to match who may do it.
+- Session lookup, CSRF and the JSON body check already run for everything under `/api`. Do not add them again.
+- Rate-limit a route that sends email, checks a password or code, or can be called signed out, with `ipRateLimit`.
+- Return `{ data }`, or `{ data, pagination }` for a page of results. Errors are `{ error, details? }`.
 
-## 5. Types
+## 5. Logging
 
-If the domain has request/response DTOs, add them to `backend/src/types/index.ts` (or a domain-specific file alongside it).
+Load the `logging` skill first. A new log field has to be declared in `src/lib/log.ts`.
 
-## 6. Verify
+## 6. Tests
+
+Tests run in the real Workers runtime against a local D1, so do not mock the database.
+
+- `src/lib/<domain>.test.ts`: at least one success and one failure.
+- `src/routes/<domain>.e2e.test.ts`: call the app through the helpers in `src/test/test-helpers.ts` (`createLoggedInUser`,
+  `postJson`, `callApp`). Cover the success, a signed-out caller (401), invalid input (400), and a user from another
+  household (403).
 
 ```bash
-cd backend && npx tsc --noEmit
-cd backend && npm run test -- <domain>
+pnpm --filter @pairflix/api test src/lib/<domain>.test.ts   # one file
+pnpm type-check && pnpm lint && pnpm test                    # before you call it done
 ```
-
-Both must pass before you commit.
-
-## Anti-patterns to avoid
-
-- Sequelize calls in the controller — push them into the service.
-- New top-level folders. The four-layer convention is load-bearing.
-- Adding `try/catch` in the controller just to re-throw. The error middleware handles it.
-- Skipping the migration and calling `sync({ alter: true })`. Migrations are mandatory after Phase A.
-- Adding endpoints without auth middleware "because it's internal". Mount explicitly.
