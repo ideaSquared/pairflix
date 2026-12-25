@@ -7,6 +7,7 @@ import {
   callApp,
   createLoggedInUser,
   enrollTotp,
+  failWritesTo,
   getCsrfToken,
   getLatestAuthToken,
   getLatestAuthTokenId,
@@ -216,6 +217,65 @@ describe('POST /api/auth/verify-email', () => {
 
     const second = await postJson('/api/auth/verify-email', { token });
     expect(second.status).toBe(400);
+  });
+
+  it('applies a token only once when two submissions race', async () => {
+    const email = uniqueEmail();
+    const { userId } = await registerUser(email, 'Str0ngPass123');
+    const token = await getLatestAuthToken(userId, 'verify_email');
+
+    const results = await Promise.all([
+      postJson('/api/auth/verify-email', { token }),
+      postJson('/api/auth/verify-email', { token }),
+    ]);
+
+    expect(results.map(r => r.status).sort()).toEqual([200, 400]);
+  });
+
+  it('leaves the token unconsumed when the account cannot be updated', async () => {
+    const email = uniqueEmail();
+    const { userId } = await registerUser(email, 'Str0ngPass123');
+    const token = await getLatestAuthToken(userId, 'verify_email');
+    await failWritesTo('users', 'UPDATE');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await postJson('/api/auth/verify-email', { token });
+    errorSpy.mockRestore();
+    expect(result.status).toBe(500);
+
+    const stored = await env.DB.prepare(
+      'SELECT consumed_at FROM auth_tokens WHERE id = ?1'
+    )
+      .bind(await hashToken(token))
+      .first<{ consumed_at: number | null }>();
+    expect(stored?.consumed_at).toBeNull();
+  });
+
+  it('leaves a change-email token usable after a 409 for a since-claimed address', async () => {
+    const email = uniqueEmail();
+    const newEmail = uniqueEmail();
+    const { userId, cookies } = await createLoggedInUser(email);
+    const requested = await postJson(
+      '/api/me/email',
+      { email: newEmail, password: 'Str0ngPass123' },
+      cookies
+    );
+    expect(requested.status).toBe(200);
+    const changeToken = await getLatestAuthToken(userId, 'change_email');
+    const squatter = await registerUser(newEmail, 'Str0ngPass123');
+
+    const taken = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(taken.status).toBe(409);
+
+    await env.DB.prepare('DELETE FROM users WHERE user_id = ?1')
+      .bind(squatter.userId)
+      .run();
+    const confirmed = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(confirmed.status).toBe(200);
   });
 
   it('confirming an email change retires a reset link sent to the old address', async () => {
@@ -777,6 +837,42 @@ describe('POST /api/auth/reset-password', () => {
       password: 'NewStr0ngPass456',
     });
     expect(reset.status).toBe(403);
+  });
+
+  it('signs a suspended account out everywhere when its password is reset', async () => {
+    const email = uniqueEmail();
+    const { userId } = await createLoggedInUser(email);
+    const token = await forgotPasswordAndCaptureToken(email);
+    await suspendDirectly(userId);
+
+    const reset = await postJson('/api/auth/reset-password', {
+      token,
+      password: 'NewStr0ngPass456',
+    });
+    expect(reset.status).toBe(403);
+    const remaining = await env.DB.prepare(
+      'SELECT count(*) AS total FROM sessions WHERE user_id = ?1'
+    )
+      .bind(userId)
+      .first<{ total: number }>();
+    expect(remaining?.total).toBe(0);
+  });
+
+  it('keeps the old password when the sessions cannot be revoked', async () => {
+    const email = uniqueEmail();
+    await createLoggedInUser(email);
+    const token = await forgotPasswordAndCaptureToken(email);
+    await failWritesTo('sessions', 'DELETE');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const reset = await postJson('/api/auth/reset-password', {
+      token,
+      password: 'NewStr0ngPass456',
+    });
+    errorSpy.mockRestore();
+    expect(reset.status).toBe(500);
+    expect((await loginUser(email, 'Str0ngPass123')).status).toBe(200);
+    expect((await loginUser(email, 'NewStr0ngPass456')).status).toBe(401);
   });
 
   it('rejects a reset for a still-pending (non-forced) account, granting no session', async () => {

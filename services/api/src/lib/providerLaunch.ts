@@ -35,6 +35,10 @@ export const resolveProviderLaunch = async (
   region: string
 ): Promise<ResolvedLaunch> => {
   const wanted = normalize(providerSlug);
+  // Every name includes the empty string, so an all-punctuation slug would match any provider.
+  if (wanted.length === 0) {
+    throw new ProviderNotAvailableError();
+  }
   const regional = await getCachedProviders(env, db, tmdbId, mediaType, region);
 
   const candidates = [

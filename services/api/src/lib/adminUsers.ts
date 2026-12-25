@@ -16,7 +16,11 @@ import { hashPassword, hashToken } from './crypto';
 import { isUniqueConstraintViolation } from './dbErrors';
 import { ConflictError } from './errors';
 import { newId, randomToken } from './id';
-import { FAILED_ATTEMPT_LIMIT, revokeAllSessions } from './session';
+import {
+  FAILED_ATTEMPT_LIMIT,
+  deleteAllSessions,
+  revokeAllSessions,
+} from './session';
 
 /**
  * Ported from the current Express admin user-management endpoints, with these deliberate
@@ -243,13 +247,16 @@ export const updateUser = async (
   // to inspecting the DB-level unique-constraint violation (same convention as
   // routes/me.ts's username-update handler) rather than letting it surface as a 500.
   try {
-    const updated = await db
+    const update = db
       .update(users)
       .set({ ...input, updatedAt: new Date() })
       .where(eq(users.id, userId))
-      .returning(adminUserColumns)
-      .get();
-    return updated ?? null;
+      .returning(adminUserColumns);
+    // A changed address also retires reset and email-change links sent before the change.
+    const [updatedRows] = input.email
+      ? await db.batch([update, invalidateRecoveryTokens(db, userId)])
+      : await db.batch([update]);
+    return updatedRows[0] ?? null;
   } catch (error) {
     if (!isUniqueConstraintViolation(error)) throw error;
     const message = constraintErrorMessage(error);
@@ -294,9 +301,9 @@ export const resetPassword = async (
       .where(eq(users.id, userId))
       .returning({ id: users.id }),
     invalidateRecoveryTokens(db, userId),
+    deleteAllSessions(db, userId),
   ]);
   if (!updatedRows[0]) return null;
-  await revokeAllSessions(db, userId);
   return { newPassword };
 };
 
@@ -344,8 +351,8 @@ export const forcePasswordReset = async (
         updatedAt: now,
       })
       .where(eq(users.id, userId)),
+    deleteAllSessions(db, userId),
   ]);
-  await revokeAllSessions(db, userId);
 
   return { token };
 };
@@ -362,20 +369,25 @@ export const resendVerification = async (
   if (!user) return 'not_found';
   if (user.emailVerified) return 'already_verified';
 
-  await db
-    .delete(authTokens)
-    .where(
-      and(eq(authTokens.userId, userId), eq(authTokens.purpose, 'verify_email'))
-    );
-
+  // One batch, so the old links stop working exactly when the new one exists, never before.
   const token = randomToken();
-  await db.insert(authTokens).values({
-    id: await hashToken(token),
-    userId,
-    purpose: 'verify_email',
-    expiresAt: new Date(Date.now() + TOKEN_TTL_MS),
-    createdAt: new Date(),
-  });
+  await db.batch([
+    db
+      .delete(authTokens)
+      .where(
+        and(
+          eq(authTokens.userId, userId),
+          eq(authTokens.purpose, 'verify_email')
+        )
+      ),
+    db.insert(authTokens).values({
+      id: await hashToken(token),
+      userId,
+      purpose: 'verify_email',
+      expiresAt: new Date(Date.now() + TOKEN_TTL_MS),
+      createdAt: new Date(),
+    }),
+  ]);
 
   return { token };
 };

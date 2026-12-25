@@ -3,14 +3,21 @@ import {
   createDb,
   households,
   householdInvites,
+  sessions,
   users,
 } from '@pairflix/db';
 import { env } from 'cloudflare:workers';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { newId, randomToken } from './id';
-import { deleteUser, resendVerification } from './adminUsers';
+import {
+  deleteUser,
+  forcePasswordReset,
+  resendVerification,
+  resetPassword,
+} from './adminUsers';
 import { hashToken } from './crypto';
+import { failWritesTo } from '../test/test-helpers';
 
 const db = createDb(env.DB);
 
@@ -84,5 +91,107 @@ describe('resendVerification', () => {
         )
       );
     expect(rows).toEqual([{ id: await hashToken(result.token) }]);
+  });
+});
+
+const addSession = async (userId: string): Promise<void> => {
+  const now = Date.now();
+  await db.insert(sessions).values({
+    id: await hashToken(randomToken()),
+    userId,
+    expiresAt: new Date(now + 60_000),
+    createdAt: new Date(now),
+  });
+};
+
+const verifyEmailTokenIds = async (userId: string): Promise<string[]> =>
+  (
+    await db
+      .select({ id: authTokens.id })
+      .from(authTokens)
+      .where(
+        and(
+          eq(authTokens.userId, userId),
+          eq(authTokens.purpose, 'verify_email')
+        )
+      )
+  ).map(row => row.id);
+
+const sessionCount = async (userId: string): Promise<number> =>
+  (
+    await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId))
+  ).length;
+
+describe('resendVerification atomicity', () => {
+  it('keeps the earlier link when the new one cannot be stored', async () => {
+    const userId = await makeUser();
+    const first = await resendVerification(db, userId);
+    if (typeof first === 'string') throw new Error(`unexpected ${first}`);
+    await failWritesTo('auth_tokens', 'INSERT');
+
+    await expect(resendVerification(db, userId)).rejects.toThrow();
+
+    expect(await verifyEmailTokenIds(userId)).toEqual([
+      await hashToken(first.token),
+    ]);
+  });
+});
+
+describe('resetPassword', () => {
+  it('sets a new password and signs the user out everywhere', async () => {
+    const userId = await makeUser();
+    await addSession(userId);
+
+    const result = await resetPassword(db, userId);
+
+    expect(result?.newPassword).toHaveLength(16);
+    expect(await sessionCount(userId)).toBe(0);
+  });
+
+  it('keeps the old password when the sessions cannot be revoked', async () => {
+    const userId = await makeUser();
+    await addSession(userId);
+    await failWritesTo('sessions', 'DELETE');
+
+    await expect(resetPassword(db, userId)).rejects.toThrow();
+
+    const user = await db
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    expect(user?.passwordHash).toBe('x');
+    expect(await sessionCount(userId)).toBe(1);
+  });
+});
+
+describe('forcePasswordReset', () => {
+  it('issues no link and leaves the account alone when the sessions cannot be revoked', async () => {
+    const userId = await makeUser();
+    await addSession(userId);
+    await failWritesTo('sessions', 'DELETE');
+
+    await expect(forcePasswordReset(db, userId)).rejects.toThrow();
+
+    const user = await db
+      .select({ passwordResetRequired: users.passwordResetRequired })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    expect(user?.passwordResetRequired).toBe(false);
+    const resetTokens = await db
+      .select({ id: authTokens.id })
+      .from(authTokens)
+      .where(
+        and(
+          eq(authTokens.userId, userId),
+          eq(authTokens.purpose, 'password_reset')
+        )
+      );
+    expect(resetTokens).toHaveLength(0);
+    expect(await sessionCount(userId)).toBe(1);
   });
 });

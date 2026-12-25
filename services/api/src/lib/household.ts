@@ -3,10 +3,10 @@ import {
   householdInvites,
   householdMembers,
   type Database,
-  type HouseholdInviteRow,
 } from '@pairflix/db';
-import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { hashToken } from './crypto';
+import { MAX_OWNED_HOUSEHOLDS } from './entitlements';
 import { GoneError } from './errors';
 import { newId, randomToken } from './id';
 
@@ -98,24 +98,41 @@ export const listForUser = async (
   });
 };
 
+/** Creates a household owned by `ownerUserId`, or returns null when they already own
+ * `MAX_OWNED_HOUSEHOLDS`. The count and the insert are one statement inside one batch, so
+ * concurrent creates can't each pass the check and overshoot the cap. */
 export const createForOwner = async (
   db: Database,
   ownerUserId: string,
   name: string | null
-): Promise<HouseholdSummary> => {
+): Promise<HouseholdSummary | null> => {
   const householdId = newId('household');
   const now = new Date();
-  await db.batch([
+  const ownedCount = db
+    .select({ total: count() })
+    .from(householdMembers)
+    .where(
+      and(
+        eq(householdMembers.userId, ownerUserId),
+        eq(householdMembers.role, 'owner')
+      )
+    );
+  // INSERT ... SELECT lists every column in table order: id, name, created_at, updated_at for
+  // `households`; household_id, user_id, role, joined_at for `household_members`.
+  const [created] = await db.batch([
     db
       .insert(households)
-      .values({ id: householdId, name, createdAt: now, updatedAt: now }),
-    db.insert(householdMembers).values({
-      householdId,
-      userId: ownerUserId,
-      role: 'owner',
-      joinedAt: now,
-    }),
+      .select(
+        sql`select ${householdId}, ${name}, ${now.getTime()}, ${now.getTime()} where (${ownedCount}) < ${MAX_OWNED_HOUSEHOLDS}`
+      )
+      .returning({ id: households.id }),
+    db
+      .insert(householdMembers)
+      .select(
+        sql`select ${householdId}, ${ownerUserId}, 'owner', ${now.getTime()} where exists (select 1 from ${households} where ${households.id} = ${householdId})`
+      ),
   ]);
+  if (!created[0]) return null;
   return {
     id: householdId,
     name,
@@ -169,36 +186,47 @@ export const acceptInvite = async (
   token: string,
   userId: string
 ): Promise<{ householdId: string }> => {
-  const invite: HouseholdInviteRow | undefined = await db
-    .select()
-    .from(householdInvites)
-    .where(
-      and(
-        eq(householdInvites.token, await hashToken(token)),
-        isNull(householdInvites.acceptedAt),
-        gt(householdInvites.expiresAt, new Date())
+  // Claim the invite and join in one batch: only the request whose conditional update marks it
+  // accepted may join, so two users racing for one invite cannot both get in, and a failed join
+  // rolls the claim back so the invite stays usable.
+  const now = new Date();
+  const tokenHash = await hashToken(token);
+  const claimedByThisRequest = and(
+    eq(householdInvites.token, tokenHash),
+    eq(householdInvites.acceptedBy, userId),
+    eq(householdInvites.acceptedAt, now)
+  );
+  const [claimed] = await db.batch([
+    db
+      .update(householdInvites)
+      .set({ acceptedAt: now, acceptedBy: userId })
+      .where(
+        and(
+          eq(householdInvites.token, tokenHash),
+          isNull(householdInvites.acceptedAt),
+          gt(householdInvites.expiresAt, now)
+        )
       )
-    )
-    .get();
+      .returning({ householdId: householdInvites.householdId }),
+    // onConflictDoNothing: the user may already belong to the household (the owner opening their
+    // own invite), and an existing row must not be downgraded.
+    db
+      .insert(householdMembers)
+      .select(
+        db
+          .select({
+            householdId: householdInvites.householdId,
+            userId: sql<string>`${userId}`.as('user_id'),
+            role: sql<'member'>`'member'`.as('role'),
+            joinedAt: sql<Date>`${now.getTime()}`.as('joined_at'),
+          })
+          .from(householdInvites)
+          .where(claimedByThisRequest)
+      )
+      .onConflictDoNothing(),
+  ]);
+  const invite = claimed[0];
   if (!invite) throw new InviteInvalidError();
-
-  // onConflictDoNothing rather than an isMember check-then-insert: the check and the insert
-  // aren't atomic, so a concurrent accept (double-click, retry) could pass the check twice and
-  // hit the (householdId, userId) primary key on the second insert.
-  await db
-    .insert(householdMembers)
-    .values({
-      householdId: invite.householdId,
-      userId,
-      role: 'member',
-      joinedAt: new Date(),
-    })
-    .onConflictDoNothing();
-
-  await db
-    .update(householdInvites)
-    .set({ acceptedAt: new Date(), acceptedBy: userId })
-    .where(eq(householdInvites.id, invite.id));
 
   return { householdId: invite.householdId };
 };

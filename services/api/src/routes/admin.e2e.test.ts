@@ -7,6 +7,7 @@ import {
   callApp,
   createLoggedInAdmin,
   createLoggedInUser,
+  failWritesTo,
   getLatestAuthToken,
   loginUser,
   postJson,
@@ -402,6 +403,66 @@ describe('admin routes -- user management', () => {
     expect(email?.email).toBe(targetEmail);
   });
 
+  it('changing a user email retires their outstanding email-change link', async () => {
+    const { cookies: adminCookies } = await createLoggedInAdmin(uniqueEmail());
+    const { userId, cookies: targetCookies } =
+      await createLoggedInUser(uniqueEmail());
+    const requested = await postJson(
+      '/api/me/email',
+      { email: uniqueEmail(), password: 'Str0ngPass123' },
+      targetCookies
+    );
+    expect(requested.status).toBe(200);
+    const changeToken = await getLatestAuthToken(userId, 'change_email');
+
+    const adminEmail = uniqueEmail();
+    const updated = await postJson(
+      `/api/admin/users/${userId}`,
+      { email: adminEmail },
+      adminCookies,
+      { method: 'PATCH' }
+    );
+    expect(updated.status).toBe(200);
+
+    const confirmed = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(confirmed.status).toBe(400);
+    const email = await env.DB.prepare(
+      'SELECT email FROM users WHERE user_id = ?1'
+    )
+      .bind(userId)
+      .first<{ email: string }>();
+    expect(email?.email).toBe(adminEmail);
+  });
+
+  it('changing only a username keeps the outstanding email-change link', async () => {
+    const { cookies: adminCookies } = await createLoggedInAdmin(uniqueEmail());
+    const { userId, cookies: targetCookies } =
+      await createLoggedInUser(uniqueEmail());
+    const newEmail = uniqueEmail();
+    const requested = await postJson(
+      '/api/me/email',
+      { email: newEmail, password: 'Str0ngPass123' },
+      targetCookies
+    );
+    expect(requested.status).toBe(200);
+    const changeToken = await getLatestAuthToken(userId, 'change_email');
+
+    const updated = await postJson(
+      `/api/admin/users/${userId}`,
+      { username: `renamed${Date.now()}` },
+      adminCookies,
+      { method: 'PATCH' }
+    );
+    expect(updated.status).toBe(200);
+
+    const confirmed = await postJson('/api/auth/verify-email', {
+      token: changeToken,
+    });
+    expect(confirmed.status).toBe(200);
+  });
+
   it('a second force-password-reset invalidates the first emailed link', async () => {
     const { cookies: adminCookies } = await createLoggedInAdmin(uniqueEmail());
     const { userId } = await createLoggedInUser(uniqueEmail());
@@ -751,6 +812,25 @@ describe('admin routes -- settings', () => {
     expect(second.status).toBe(200);
     expect(second.body.general.siteName).toBe('Pairflix Test');
     expect(second.body.recommendation.llm_rerank).toBe(true);
+  });
+
+  it('applies none of a patch when one of its keys fails to save', async () => {
+    const { cookies } = await createLoggedInAdmin(uniqueEmail());
+    await failWritesTo('settings', 'INSERT', "NEW.key = 'atomic.second'");
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const patched = await postJson(
+      '/api/admin/settings',
+      { atomic: { first: 'saved?', second: 'fails' } },
+      cookies,
+      { method: 'PATCH' }
+    );
+    errorSpy.mockRestore();
+    expect(patched.status).toBe(500);
+    const read = await callApp<Record<string, unknown>>('/api/admin/settings', {
+      cookies,
+    });
+    expect(read.body).not.toHaveProperty('atomic');
   });
 });
 

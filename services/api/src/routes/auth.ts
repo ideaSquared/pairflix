@@ -7,7 +7,7 @@ import {
   ResetPasswordRequestSchema,
   VerifyEmailRequestSchema,
 } from '@pairflix/lib.validation';
-import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { auditInfo } from '../lib/audit';
@@ -23,6 +23,7 @@ import { newId, randomToken } from '../lib/id';
 import {
   FAILED_ATTEMPT_LIMIT,
   LOCKOUT_MS,
+  deleteAllSessions,
   endSession,
   startSession,
 } from '../lib/session';
@@ -269,10 +270,23 @@ authRoutes.post(
         return c.json({ error: 'Invalid or expired code' }, 401);
       }
       if (result.consumedBackupCodes) {
-        await db
+        // Spend the code only if the stored list is still the one it was checked against, so two
+        // concurrent logins cannot both use the same backup code.
+        const spent = await db
           .update(users)
           .set({ totpBackupCodes: result.consumedBackupCodes })
-          .where(eq(users.id, user.id));
+          .where(
+            and(
+              eq(users.id, user.id),
+              eq(users.totpBackupCodes, user.totpBackupCodes ?? '')
+            )
+          )
+          .returning({ id: users.id })
+          .get();
+        if (!spent) {
+          await recordFailure(user);
+          return c.json({ error: 'Invalid or expired code' }, 401);
+        }
       }
     }
 
@@ -417,24 +431,50 @@ authRoutes.post(
         ? { email: row.newEmail, emailVerified: true }
         : { emailVerified: true };
 
+    // Claim the token and apply it in one batch: only the request whose conditional update flips it
+    // to consumed may change the account, so a concurrent submission of the same link gets a 400,
+    // and a failed account write rolls the claim back so the link stays usable.
+    const now = new Date();
+    const claimToken = db
+      .update(authTokens)
+      .set({ consumedAt: now })
+      .where(
+        and(
+          eq(authTokens.id, row.id),
+          isNull(authTokens.consumedAt),
+          gt(authTokens.expiresAt, now)
+        )
+      )
+      .returning({ id: authTokens.id });
     const updateUser = db
       .update(users)
       .set(updates)
-      .where(eq(users.id, row.userId))
+      .where(
+        and(
+          eq(users.id, row.userId),
+          exists(
+            db
+              .select({ id: authTokens.id })
+              .from(authTokens)
+              .where(
+                and(eq(authTokens.id, row.id), eq(authTokens.consumedAt, now))
+              )
+          )
+        )
+      )
       .returning({ id: users.id, email: users.email });
-    const consumeToken = db
-      .update(authTokens)
-      .set({ consumedAt: new Date() })
-      .where(eq(authTokens.id, row.id));
     // A changed address also retires reset and email-change links sent before the change.
-    const [updatedRows] =
+    const [claimedRows, updatedRows] =
       row.purpose === 'change_email'
         ? await db.batch([
+            claimToken,
             updateUser,
-            consumeToken,
             invalidateRecoveryTokens(db, row.userId),
           ])
-        : await db.batch([updateUser, consumeToken]);
+        : await db.batch([claimToken, updateUser]);
+    if (!claimedRows[0]) {
+      return c.json({ error: 'Invalid or expired verification link' }, 400);
+    }
     const verified = updatedRows[0];
     if (verified) {
       await auditInfo(db, 'Email verified', 'auth', {
@@ -650,6 +690,9 @@ authRoutes.post(
           totpEnabled: users.totpEnabled,
         }),
       invalidateRecoveryTokens(db, claimed.userId),
+      // Password reset means every prior session is untrusted -- sign the whole account out in
+      // the same transaction as the new password, whatever the account's status.
+      deleteAllSessions(db, claimed.userId),
     ]);
     const updated = updatedRows[0];
     if (!updated)
@@ -685,8 +728,6 @@ authRoutes.post(
       );
     }
 
-    // Password reset means every prior session is untrusted -- sign the whole account out.
-    await db.delete(sessions).where(eq(sessions.userId, claimed.userId));
     // The emailed link proves only the inbox, so an account with 2FA signs in through /login for its code.
     if (updated.totpEnabled) {
       return c.json({
