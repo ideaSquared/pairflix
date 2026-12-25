@@ -1,1640 +1,247 @@
-# 📘 API Documentation
+# API reference
 
-This document provides details about all the APIs in the Pairflix application. Use this documentation as a reference when developing frontend components or integrating with the backend.
+Every endpoint of the Pairflix API (`services/api`), from its route modules. The request schemas in
+`packages/lib.validation/src/schemas/` are the source of truth for fields and limits. Update this file in the same PR as a
+route.
 
-## Overview
+- **Local address:** `http://localhost:8787`
+- **Paths:** everything is under `/api`, except `/health`. There is no version in the path.
+- **Dates:** ISO 8601 strings, in UTC.
 
-The PairFlix API follows RESTful principles and uses JWT for authentication. All endpoints return JSON responses and expect JSON in request bodies where applicable.
+## Calling the API
 
-## Base URL
+### Session
 
+Logging in sets an HttpOnly `session` cookie that lasts 30 days. The browser sends it by itself, so there is no token to store
+or attach. Requests from another origin need `credentials: 'include'`, and the origin must be in `ALLOWED_ORIGINS`.
+
+### CSRF token
+
+1. Call `GET /api/auth/csrf-token`. It returns `{ csrfToken }` and sets the same value in a `csrfToken` cookie.
+2. Send that value in the `x-csrf-token` header on every `POST`, `PATCH` and `DELETE`.
+
+A write with a `session` or `csrfToken` cookie and no matching header gets 403. `POST /api/auth/login` and
+`POST /api/auth/reset-password` need the token even without cookies.
+
+### Bodies
+
+Request bodies are JSON with `Content-Type: application/json`; anything else gets 415. The Stripe webhook is JSON too.
+
+### Errors
+
+```json
+{ "error": "Invalid input", "details": ["Use at least 3 characters"] }
 ```
-/api/v1
-```
 
-## Authentication
+`details` is optional. `error` is a sentence on some routes and a fixed code, such as `email_taken`, on others.
 
-Most endpoints require authentication via a JWT token in the Authorization header:
+| Status | Meaning                                                                                           |
+| ------ | ------------------------------------------------------------------------------------------------- |
+| 400    | The input does not match the schema                                                               |
+| 401    | Not logged in, or a wrong password or code                                                        |
+| 402    | `pick_quota_exceeded`: the household has used its free picks for today                            |
+| 403    | No permission: `not_a_household_member`, `owner_only`, a missing CSRF token, or a blocked account |
+| 404    | Not found                                                                                         |
+| 409    | Conflict, such as `email_taken` or `username_taken`                                               |
+| 410    | `invite_invalid_or_expired`                                                                       |
+| 415    | The body is not JSON                                                                              |
+| 429    | Too many requests. `Retry-After` gives the seconds to wait                                        |
+| 501    | A feature that is not configured in this environment                                              |
+| 502    | An outside service, such as TMDb, failed                                                          |
 
-```
-Authorization: Bearer <token>
-```
+### Pages of results
 
-### Token Storage
-
-- Client app stores user tokens with key `token`
-- Admin app stores admin tokens with key `admin_token` for better security isolation
-
-## Authentication Endpoints
-
-#### POST /api/auth/register
-
-Creates a new user account and returns a JWT token for automatic login.
-
-**Request Body:**
+Lists marked "paged" take `page` (from 1) and `limit` (default 20, at most 100) and return:
 
 ```json
 {
-  "email": "user@example.com",
-  "password": "password123",
-  "username": "johndoe"
+  "data": [],
+  "pagination": { "page": 1, "limit": 20, "total": 0, "totalPages": 0 }
 }
 ```
 
-**Response: 201 Created**
+### Rate limits
 
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "email": "user@example.com",
-    "username": "johndoe",
-    "role": "user",
-    "status": "active",
-    "preferences": {
-      "theme": "dark",
-      "viewStyle": "grid",
-      "emailNotifications": true,
-      "autoArchiveDays": 30,
-      "favoriteGenres": []
-    }
-  }
-}
+Routes marked "limited" allow 5 requests per IP address in 15 minutes, counted per route. The demo pick allows 3 in 24 hours.
+
+## Accounts (`/api/auth`)
+
+| Endpoint                    | Body                             | Returns                                                                                               | Notes                                                                        |
+| --------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /csrf-token`           |                                  | `{ csrfToken }`                                                                                       | Also sets the cookie                                                         |
+| `POST /register`            | `username`, `email`, `password`  | 201 `{ data: { id, username, email } }`                                                               | Limited. Emails a verification link. Does not log in                         |
+| `POST /login`               | `email`, `password`, `totpCode?` | `{ data: { id, username, email } }`                                                                   | Limited. Sets the session cookie. See below                                  |
+| `POST /logout`              |                                  | 204                                                                                                   |                                                                              |
+| `GET /me`                   |                                  | `{ data: { id, username, email, role, status, emailVerified, totpEnabled, preferences, createdAt } }` | Needs a session                                                              |
+| `POST /verify-email`        | `token`                          | `{ data: { verified: true } }`                                                                        | Also confirms a change of email address                                      |
+| `POST /verify-email/resend` |                                  | `{ data: { sent: true } }` or `{ data: { alreadyVerified: true } }`                                   | Needs a session                                                              |
+| `POST /resend-verification` | `email`                          | `{ data: { sent: true } }`                                                                            | Limited. For someone who cannot log in yet                                   |
+| `POST /forgot-password`     | `email`                          | `{ data: { sent: true } }`                                                                            | Limited                                                                      |
+| `POST /reset-password`      | `token`, `password`              | `{ data: { id, email, twoFactorRequired } }`                                                          | Limited. Logs in, unless `twoFactorRequired` is true: then use `POST /login` |
+| `POST /bootstrap-admin`     |                                  | `{ data: { id, email, role } }`                                                                       | Needs a session and an `x-bootstrap-secret` header. 409 once an admin exists |
+
+- A password has 8 to 128 characters, with a lower-case letter, an upper-case letter and a number.
+- A username has 3 to 30 letters, numbers, underscores or hyphens.
+- When an account has two-factor authentication, `POST /login` without `totpCode` returns 401 `TOTP code required`. Ask for the
+  code and send the request again. A backup code works too, once.
+- `POST /login` returns 403 for an account that is suspended, banned, pending or unverified, or that must reset its password, and
+  429 while it is locked after too many failed attempts.
+
+## Your own account (`/api/me`)
+
+Every route needs a session.
+
+| Endpoint                     | Body                                   | Returns                                                                     | Notes                                                                                      |
+| ---------------------------- | -------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /2fa/enroll`           |                                        | `{ data: { secret, otpauthUrl } }`                                          | Starts set-up. 409 if two-factor authentication is on                                      |
+| `POST /2fa/verify`           | `code` (6 digits)                      | `{ data: { backupCodes } }`                                                 | Limited. Turns it on. The backup codes are shown only here                                 |
+| `POST /2fa/disable`          | `currentPassword`, `code`              | 204                                                                         | Limited. `code` can be a backup code. Logs out other devices                               |
+| `PATCH /username`            | `username`                             | `{ data: { id, username } }`                                                |                                                                                            |
+| `POST /email`                | `email`, `password`                    | `{ data: { pending: true } }`                                               | Limited. The address changes once the emailed link is opened                               |
+| `POST /password`             | `currentPassword`, `newPassword`       | 204                                                                         | Limited. Logs out other devices                                                            |
+| `PATCH /preferences`         | `preferences`                          | `{ data: { preferences } }`                                                 | Changes only the preferences you send                                                      |
+| `GET /taste-onboarding/deck` |                                        | `{ data: { cards: [{ tmdbId, mediaType, title, posterPath, genreIds }] } }` |                                                                                            |
+| `POST /taste-onboarding`     | `likedGenreIds`, `swipes`, `providers` | `{ data: { ok: true } }`                                                    | A swipe is `{ tmdbId, mediaType, genreIds, verdict }`; `verdict` is `love` or `not_for_me` |
+
+`preferences` can hold `theme` (`light`, `dark`), `viewStyle` (`list`, `grid`), `emailNotifications`, `autoArchiveDays`,
+`favoriteGenres` and `selectedProviders`.
+
+## Households (`/api/households`)
+
+Every route needs a session. Routes with `:id` need membership of that household; "owner" means its owner only.
+
+| Endpoint                          | Input                                                         | Returns                                                                                                    | Notes                                                                                      |
+| --------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /`                           |                                                               | `{ households: [{ id, name, role, joinedAt, memberCount }] }`                                              |                                                                                            |
+| `POST /`                          | `name?`                                                       | 201 `{ household }`                                                                                        | 403 `household_limit_reached` after 3 owned households                                     |
+| `POST /:id/invites`               | `email?`                                                      | 201 `{ invite: { id, token, invitedEmail, expiresAt, acceptedAt } }`                                       | Owner. Lasts 7 days. The token is shown only here                                          |
+| `POST /invites/:token/accept`     |                                                               | `{ householdId }`                                                                                          | Any logged-in user with the token                                                          |
+| `POST /:id/pick`                  | `mood`, `minutes`, `providers?`, `region?`, `excludeTmdbIds?` | `{ pick, alternates, rationale, score }`                                                                   | See below                                                                                  |
+| `POST /:id/picks/:tmdbId/commit`  | `mediaType`, `mood?`, `minutes?`                              | 201 `{ recorded: true, id }`                                                                               | Adds the title to the household's history                                                  |
+| `POST /:id/picks/:tmdbId/launch`  | `providerSlug`, `mediaType`, `region?`                        | `{ url, providerName, region }`                                                                            | 404 `provider_not_available`                                                               |
+| `GET /:id/history`                | Query: `page`, `limit`, `region?`                             | Paged                                                                                                      |                                                                                            |
+| `PATCH /:id/history/:watchedId`   | `enjoyed` (true, false or null)                               | `{ entry }`                                                                                                | A rating also updates the household's taste                                                |
+| `POST /:id/pick-events`           | `tmdbId`, `mediaType`, `kind`, `mood?`, `minutesBudget?`      | 201 `{ recorded: true, id }`                                                                               | `kind` is `swapped` or `dismissed`; the API records the others itself                      |
+| `GET /:id/pick-events/stats`      | Query: `windowDays` (1 to 365, default 30)                    | `{ windowDays, totals, firstPickAcceptanceRate, providerClicksBySlug }`                                    |                                                                                            |
+| `GET /:id/entitlements`           |                                                               | `{ tier, dailyPickLimit, picksUsedToday, picksRemaining, canUseLlmRerank, canUseMultiRegion, regionLock }` |                                                                                            |
+| `POST /:id/billing/checkout`      |                                                               | `{ checkoutUrl }`                                                                                          | Owner. A mock address until Stripe is configured                                           |
+| `POST /:id/billing/portal`        |                                                               | `{ portalUrl }`                                                                                            | Owner. 501 `billing_not_configured`, or 400 `no_billing_account` before the first checkout |
+| `POST /:id/billing/cancel`        |                                                               | 204                                                                                                        | Owner. Mock subscriptions only: 501 `use_billing_portal` once Stripe is configured         |
+| `POST /:id/billing/mock-activate` |                                                               | `{ ok: true }`                                                                                             | Owner. 404 when the billing mock is off                                                    |
+
+### Picking a title
+
+```http
+POST /api/households/household_1a2b/pick
+{ "mood": "funny", "minutes": 120, "providers": ["netflix"] }
 ```
 
-**Error Responses:**
-
-- `400 Bad Request`: Validation errors (missing fields, invalid email/username format, weak password)
-- `409 Conflict`: Email or username already exists
-
-#### POST /api/auth/login
-
-Authenticates a user and returns a JWT token.
-
-**Request Body:**
-
 ```json
 {
-  "email": "user@example.com",
-  "password": "password123"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-#### GET /api/auth/me
-
-Returns the current authenticated user.
-
-**Response: 200 OK**
-
-```json
-{
-  "user_id": "123e4567-e89b-12d3-a456-426614174000",
-  "email": "user@example.com",
-  "username": "johndoe",
-  "role": "user",
-  "preferences": {
-    "theme": "dark",
-    "viewStyle": "grid",
-    "emailNotifications": true,
-    "autoArchiveDays": 30,
-    "favoriteGenres": ["action", "comedy"]
-  }
-}
-```
-
-#### POST /api/auth/logout
-
-Logs out the current user.
-
-**Response: 204 No Content**
-
-#### POST /api/auth/admin/login
-
-Authenticates an admin user and returns a JWT token.
-
-**Request Body:**
-
-```json
-{
-  "email": "admin@example.com",
-  "password": "admin_password"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "email": "admin@example.com",
-    "username": "admin",
-    "role": "admin"
-  }
-}
-```
-
-#### GET /api/auth/admin/me
-
-Returns the current authenticated admin user.
-
-**Response: 200 OK**
-
-```json
-{
-  "user_id": "123e4567-e89b-12d3-a456-426614174000",
-  "email": "admin@example.com",
-  "username": "admin",
-  "role": "admin",
-  "last_login": "2025-06-03T10:30:00.000Z"
-}
-```
-
-#### POST /api/auth/admin/logout
-
-Logs out the current admin user.
-
-**Response: 204 No Content**
-
-## User Endpoints
-
-#### GET /api/user/profile
-
-Returns the profile of the current authenticated user.
-
-**Response: 200 OK**
-
-```json
-{
-  "user_id": "123e4567-e89b-12d3-a456-426614174000",
-  "email": "user@example.com",
-  "username": "johndoe",
-  "preferences": {
-    "theme": "dark",
-    "viewStyle": "grid",
-    "emailNotifications": true,
-    "autoArchiveDays": 30,
-    "favoriteGenres": ["action", "comedy"]
-  }
-}
-```
-
-#### PATCH /api/user/profile
-
-Updates the profile of the current authenticated user.
-
-**Request Body:**
-
-```json
-{
-  "username": "newusername"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "user_id": "123e4567-e89b-12d3-a456-426614174000",
-  "email": "user@example.com",
-  "username": "newusername",
-  "preferences": {
-    "theme": "dark",
-    "viewStyle": "grid",
-    "emailNotifications": true,
-    "autoArchiveDays": 30,
-    "favoriteGenres": ["action", "comedy"]
-  }
-}
-```
-
-#### PUT /api/user/password
-
-Updates the password of the current authenticated user.
-
-**Request Body:**
-
-```json
-{
-  "currentPassword": "oldpassword123",
-  "newPassword": "newpassword456"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "message": "Password updated successfully"
-}
-```
-
-#### PUT /api/user/email
-
-Updates the email of the current authenticated user.
-
-**Request Body:**
-
-```json
-{
-  "email": "newemail@example.com",
-  "password": "currentpassword123"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "message": "Email updated successfully",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "email": "newemail@example.com",
-    "username": "johndoe"
+  "pick": {
+    "tmdbId": 603,
+    "mediaType": "movie",
+    "title": "Example title",
+    "year": 1999,
+    "runtime": 116,
+    "overview": "What it is about.",
+    "posterPath": "/poster.jpg",
+    "providers": {}
   },
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  "alternates": [],
+  "rationale": "Why this title was picked.",
+  "score": 0.82
 }
 ```
 
-#### PUT /api/user/username
-
-Updates the username of the current authenticated user.
-
-**Request Body:**
-
-```json
-{
-  "username": "newusername"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "message": "Username updated successfully",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "email": "user@example.com",
-    "username": "newusername"
-  },
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-#### PUT /api/user/preferences
-
-Updates the preferences of the current authenticated user.
-
-**Request Body:**
-
-```json
-{
-  "preferences": {
-    "theme": "light",
-    "viewStyle": "list",
-    "emailNotifications": false,
-    "autoArchiveDays": 15,
-    "favoriteGenres": ["action", "comedy"]
-  }
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "email": "user@example.com",
-    "username": "johndoe",
-    "preferences": {
-      "theme": "light",
-      "viewStyle": "list",
-      "emailNotifications": false,
-      "autoArchiveDays": 15,
-      "favoriteGenres": ["action", "comedy"]
-    }
-  },
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-## Admin Endpoints
-
-These endpoints are only accessible to users with admin role.
-
-### User Management
-
-#### GET /api/admin/users
-
-Returns a paginated list of users with optional filtering and sorting.
-
-**Query Parameters:**
-
-- `limit` (optional): Number of users per page (default: 10)
-- `offset` (optional): Starting position for pagination
-- `search` (optional): Search by username or email
-- `role` (optional): Filter by role (`admin`, `moderator`, `user`)
-- `status` (optional): Filter by status (`active`, `inactive`, `pending`, `suspended`)
-- `sortBy` (optional): Sort field (`username`, `email`, `created_at`, `last_login`)
-- `sortOrder` (optional): Sort direction (`asc`, `desc`)
-
-**Response: 200 OK**
-
-```json
-{
-  "users": [
-    {
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "username": "admin",
-      "email": "admin@example.com",
-      "role": "admin",
-      "status": "active",
-      "created_at": "2023-01-01T00:00:00.000Z",
-      "last_login": "2023-01-02T00:00:00.000Z",
-      "preferences": {
-        "theme": "dark",
-        "emailNotifications": true
-      }
-    }
-  ],
-  "pagination": {
-    "total": 25,
-    "limit": 10,
-    "offset": 0,
-    "hasMore": true
-  }
-}
-```
-
-#### POST /api/admin/users
-
-Creates a new user.
-
-**Request Body:**
-
-```json
-{
-  "username": "newuser",
-  "email": "newuser@example.com",
-  "password": "password123",
-  "role": "user",
-  "status": "active"
-}
-```
-
-**Response: 201 Created**
-
-```json
-{
-  "success": true,
-  "message": "User created successfully",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "username": "newuser",
-    "email": "newuser@example.com",
-    "role": "user",
-    "status": "active",
-    "created_at": "2023-01-01T00:00:00.000Z"
-  }
-}
-```
-
-#### GET /api/admin/users/:userId
-
-Returns details for a specific user.
-
-**Response: 200 OK**
-
-```json
-{
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "username": "admin",
-    "email": "admin@example.com",
-    "role": "admin",
-    "status": "active",
-    "created_at": "2023-01-01T00:00:00.000Z",
-    "last_login": "2023-01-02T00:00:00.000Z",
-    "preferences": {
-      "theme": "dark",
-      "emailNotifications": true
-    }
-  }
-}
-```
-
-#### PUT /api/admin/users/:userId
-
-Updates a user's details.
-
-**Request Body:**
-
-```json
-{
-  "username": "newusername",
-  "email": "newemail@example.com",
-  "role": "moderator",
-  "status": "suspended"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "username": "newusername",
-    "email": "newemail@example.com",
-    "role": "moderator",
-    "status": "suspended",
-    "created_at": "2023-01-01T00:00:00.000Z",
-    "last_login": "2023-01-02T00:00:00.000Z"
-  },
-  "message": "User updated successfully"
-}
-```
-
-#### PUT /api/admin/users/:userId/status
-
-Changes a user's status.
-
-**Request Body:**
-
-```json
-{
-  "status": "suspended",
-  "reason": "Violation of community guidelines"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "User status changed to suspended successfully",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "username": "username",
-    "email": "user@example.com",
-    "role": "user",
-    "status": "suspended",
-    "created_at": "2023-01-01T00:00:00.000Z",
-    "last_login": "2023-01-02T00:00:00.000Z"
-  }
-}
-```
-
-#### POST /api/admin/users/:userId/reset-password
-
-Resets a user's password.
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Password reset successful",
-  "newPassword": "ab12cd34",
-  "user": {
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "username": "username",
-    "email": "user@example.com"
-  }
-}
-```
-
-#### GET /api/admin/users-csv
-
-Exports users as CSV.
-
-**Query Parameters:**
-
-- `role` (optional): Filter by role (`admin`, `moderator`, `user`)
-- `status` (optional): Filter by status (`active`, `inactive`, `pending`, `suspended`)
-
-**Response: 200 OK**
-Content-Type: text/csv
-Content-Disposition: attachment; filename=users.csv
-
-```
-User ID,Username,Email,Status,Role,Created At,Last Login
-123e4567-e89b-12d3-a456-426614174000,admin,admin@example.com,active,admin,2023-01-01T00:00:00.000Z,2023-01-02T00:00:00.000Z
-```
-
-#### DELETE /api/admin/users/:userId
-
-Deletes a user.
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "User deleted successfully"
-}
-```
-
-### Content Moderation
-
-#### GET /api/admin/watchlist-entries
-
-Returns all watchlist entries across all users.
-
-**Query Parameters:**
-
-- `limit` (optional): Number of entries per page (default: 10)
-- `offset` (optional): Starting position for pagination
-- `userId` (optional): Filter by user ID
-- `status` (optional): Filter by status
-- `mediaType` (optional): Filter by media type (`movie`, `tv`)
-
-**Response: 200 OK**
-
-```json
-{
-  "entries": [
-    {
-      "entry_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "tmdb_id": 12345,
-      "media_type": "movie",
-      "status": "to_watch",
-      "notes": "Recommended by friend",
-      "created_at": "2023-01-01T00:00:00.000Z",
-      "updated_at": "2023-01-01T00:00:00.000Z",
-      "title": "Movie Title",
-      "overview": "Movie description",
-      "poster_path": "/path/to/poster.jpg",
-      "User": {
-        "username": "johndoe",
-        "email": "user@example.com"
-      }
-    }
-  ],
-  "pagination": {
-    "total": 100,
-    "limit": 10,
-    "offset": 0,
-    "hasMore": true
-  }
-}
-```
-
-#### PUT /api/admin/watchlist-entries/:entryId/moderate
-
-Moderates a watchlist entry.
-
-**Request Body:**
-
-```json
-{
-  "action": "flag",
-  "reason": "Inappropriate content"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Watchlist entry flagged successfully",
-  "entry": {
-    "entry_id": "123e4567-e89b-12d3-a456-426614174000",
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "tmdb_id": 12345,
-    "media_type": "movie",
-    "status": "flagged",
-    "notes": "Inappropriate content",
-    "created_at": "2023-01-01T00:00:00.000Z",
-    "updated_at": "2023-01-02T00:00:00.000Z"
-  }
-}
-```
-
-### System Monitoring
-
-#### GET /api/admin/system-metrics
-
-Returns system metrics.
-
-**Response: 200 OK**
-
-```json
-{
-  "metrics": {
-    "users": {
-      "total": 100,
-      "active": 80,
-      "inactivePercentage": 20
-    },
-    "content": {
-      "watchlistEntries": 500,
-      "matches": 150
-    },
-    "activity": {
-      "last24Hours": 100,
-      "lastWeek": 500
-    },
-    "system": {
-      "recentErrors": 5,
-      "uptime": 86400,
-      "memoryUsage": {
-        "rss": 50000000,
-        "heapTotal": 30000000,
-        "heapUsed": 20000000,
-        "external": 10000000
-      },
-      "timestamp": "2023-01-01T00:00:00.000Z"
-    }
-  }
-}
-```
-
-#### GET /api/admin/user-activity-stats
-
-Returns user activity statistics.
-
-**Query Parameters:**
-
-- `days` (optional): Number of days to include (default: 7, max: 90)
-
-**Response: 200 OK**
-
-```json
-{
-  "timespan": {
-    "days": 7,
-    "startDate": "2023-01-01T00:00:00.000Z"
-  },
-  "activityByDate": [
-    {
-      "date": "2023-01-01",
-      "count": 50
-    }
-  ],
-  "activityByType": [
-    {
-      "action": "WATCHLIST_ADD",
-      "count": 30
-    }
-  ],
-  "mostActiveUsers": [
-    {
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "count": 20,
-      "User": {
-        "username": "johndoe",
-        "email": "user@example.com"
-      }
-    }
-  ]
-}
-```
-
-### Audit Logs
-
-#### GET /api/admin/audit-logs
-
-Returns all audit logs.
-
-**Query Parameters:**
-
-- `limit` (optional): Number of logs per page (default: 100)
-- `offset` (optional): Starting position for pagination
-- `source` (optional): Filter by source
-- `startDate` (optional): Filter by start date
-- `endDate` (optional): Filter by end date
-
-**Response: 200 OK**
-
-```json
-{
-  "logs": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "level": "info",
-      "message": "User login",
-      "source": "auth-controller",
-      "context": {
-        "userId": "123e4567-e89b-12d3-a456-426614174000",
-        "timestamp": "2023-01-01T00:00:00.000Z"
-      },
-      "created_at": "2023-01-01T00:00:00.000Z"
-    }
-  ],
-  "pagination": {
-    "total": 500,
-    "limit": 100,
-    "offset": 0,
-    "hasMore": true
-  }
-}
-```
-
-#### GET /api/admin/audit-logs/:level
-
-Returns audit logs filtered by level.
-
-**Path Parameters:**
-
-- `level` (required): Log level (`info`, `warn`, `error`, `debug`)
-
-**Query Parameters:**
-
-- `limit` (optional): Number of logs per page (default: 100)
-- `offset` (optional): Starting position for pagination
-- `source` (optional): Filter by source
-- `startDate` (optional): Filter by start date
-- `endDate` (optional): Filter by end date
-
-**Response: 200 OK**
-
-```json
-{
-  "logs": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "level": "info",
-      "message": "User login",
-      "source": "auth-controller",
-      "context": {
-        "userId": "123e4567-e89b-12d3-a456-426614174000",
-        "timestamp": "2023-01-01T00:00:00.000Z"
-      },
-      "created_at": "2023-01-01T00:00:00.000Z"
-    }
-  ],
-  "pagination": {
-    "total": 300,
-    "limit": 100,
-    "offset": 0,
-    "hasMore": true
-  }
-}
-```
-
-#### GET /api/admin/audit-logs-sources
-
-Returns all unique log sources.
-
-**Response: 200 OK**
-
-```json
-{
-  "sources": ["auth-controller", "user-controller", "admin-controller"]
-}
-```
-
-#### GET /api/admin/audit-logs-stats
-
-Returns audit log statistics.
-
-**Response: 200 OK**
-
-```json
-{
-  "stats": {
-    "total": 500,
-    "byLevel": {
-      "info": 300,
-      "warn": 150,
-      "error": 50
-    },
-    "oldestLog": "2023-01-01T00:00:00.000Z",
-    "newestLog": "2023-01-10T00:00:00.000Z"
-  }
-}
-```
-
-#### POST /api/admin/audit-logs-rotation
-
-Manually runs log rotation.
-
-**Request Body:**
-
-```json
-{
-  "retentionDays": {
-    "info": 30,
-    "warn": 60,
-    "error": 90,
-    "debug": 7
-  }
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Log rotation complete. Removed 100 old logs."
-}
-```
-
-### Activity Analytics
-
-#### GET /api/admin/all-activities
-
-Returns activities across all users with optional filtering.
-
-**Query Parameters:**
-
-- `limit` (optional): Number of activities per page (default: 20)
-- `offset` (optional): Starting position for pagination
-- `action` (optional): Filter by action type
-- `startDate` (optional): Filter by start date (ISO format)
-- `endDate` (optional): Filter by end date (ISO format)
-
-**Response: 200 OK**
-
-```json
-{
-  "activities": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "action": "WATCHLIST_ADD",
-      "context": "watchlist",
-      "metadata": {
-        "mediaId": 12345,
-        "mediaType": "movie",
-        "title": "The Matrix"
-      },
-      "ip_address": "192.168.1.1",
-      "user_agent": "Mozilla/5.0...",
-      "created_at": "2023-01-02T00:00:00.000Z",
-      "user": {
-        "user_id": "123e4567-e89b-12d3-a456-426614174000",
-        "username": "johndoe",
-        "email": "user@example.com"
-      }
-    }
-  ],
-  "pagination": {
-    "total": 500,
-    "limit": 20,
-    "offset": 0,
-    "hasMore": true
-  }
-}
-```
-
-#### GET /api/admin/activity-analytics
-
-Returns comprehensive activity analytics for admin dashboard.
-
-**Query Parameters:**
-
-- `days` (optional): Number of days to include (default: 30)
-- `startDate` (optional): Custom start date (ISO format)
-- `endDate` (optional): Custom end date (ISO format)
-- `groupBy` (optional): Group time data by 'day', 'week', or 'month' (default: 'day')
-
-**Response: 200 OK**
-
-```json
-{
-  "timeRange": {
-    "days": 30,
-    "startDate": "2023-01-01T00:00:00.000Z",
-    "endDate": "2023-01-30T23:59:59.999Z"
-  },
-  "popularActivities": [
-    {
-      "action": "WATCHLIST_ADD",
-      "count": 150
-    },
-    {
-      "action": "USER_LOGIN",
-      "count": 120
-    }
-  ],
-  "timeline": [
-    {
-      "date": "2023-01-01",
-      "count": 50
-    },
-    {
-      "date": "2023-01-02",
-      "count": 45
-    }
-  ],
-  "contextStats": [
-    {
-      "label": "watchlist",
-      "count": 200
-    },
-    {
-      "label": "user",
-      "count": 150
-    }
-  ],
-  "actionStats": [
-    {
-      "label": "WATCHLIST_ADD",
-      "count": 150
-    },
-    {
-      "label": "WATCHLIST_REMOVE",
-      "count": 30
-    }
-  ],
-  "userPatterns": [
-    {
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "username": "johndoe",
-      "mostFrequentActivity": "WATCHLIST_ADD",
-      "mostActiveTime": "20",
-      "activityCount": 45
-    }
-  ]
-}
-```
-
-#### GET /api/admin/activities/context/:context
-
-Returns activities filtered by context category.
-
-**Path Parameters:**
-
-- `context` (required): Activity context ('watchlist', 'user', 'match', 'search', 'media', 'system')
-
-**Query Parameters:**
-
-- `action` (optional): Filter by specific action type
-- `limit` (optional): Number of activities per page (default: 20)
-- `offset` (optional): Starting position for pagination
-
-**Response: 200 OK**
-
-```json
-{
-  "activities": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "action": "WATCHLIST_ADD",
-      "context": "watchlist",
-      "metadata": {
-        "mediaId": 12345,
-        "mediaType": "movie",
-        "title": "The Matrix"
-      },
-      "created_at": "2023-01-02T00:00:00.000Z",
-      "user": {
-        "user_id": "123e4567-e89b-12d3-a456-426614174000",
-        "username": "johndoe",
-        "email": "user@example.com"
-      }
-    }
-  ],
-  "pagination": {
-    "total": 200,
-    "limit": 20,
-    "offset": 0,
-    "hasMore": true
-  }
-}
-```
-
-#### GET /api/admin/user/:userId/activity-patterns
-
-Returns detailed activity patterns for a specific user.
-
-**Path Parameters:**
-
-- `userId` (required): The user ID to analyze
-
-**Query Parameters:**
-
-- `days` (optional): Number of days to include (default: 30)
-
-**Response: 200 OK**
-
-```json
-{
-  "patterns": [
-    {
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "username": "johndoe",
-      "mostFrequentActivity": "WATCHLIST_ADD",
-      "mostActiveTime": "20",
-      "activityCount": 45,
-      "activityBreakdown": {
-        "WATCHLIST_ADD": 20,
-        "WATCHLIST_RATE": 10,
-        "USER_LOGIN": 15
-      },
-      "timeDistribution": {
-        "morning": 10,
-        "afternoon": 15,
-        "evening": 20
-      }
-    }
-  ]
-}
-```
-
-## Watchlist Endpoints
-
-#### GET /api/watchlist
-
-Returns the watchlist of the current authenticated user.
-
-**Response: 200 OK**
-
-```json
-{
-  "entries": [
-    {
-      "entry_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "tmdb_id": 12345,
-      "media_type": "movie",
-      "status": "to_watch",
-      "notes": "Recommended by friend",
-      "created_at": "2023-01-01T00:00:00.000Z",
-      "updated_at": "2023-01-01T00:00:00.000Z",
-      "title": "Movie Title",
-      "overview": "Movie description",
-      "poster_path": "/path/to/poster.jpg"
-    }
-  ]
-}
-```
-
-#### POST /api/watchlist
-
-Adds a new entry to the watchlist.
-
-**Request Body:**
-
-```json
-{
-  "tmdb_id": 12345,
-  "media_type": "movie",
-  "status": "to_watch"
-}
-```
-
-**Response: 201 Created**
-
-```json
-{
-  "entry": {
-    "entry_id": "123e4567-e89b-12d3-a456-426614174000",
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "tmdb_id": 12345,
-    "media_type": "movie",
-    "status": "to_watch",
-    "created_at": "2023-01-01T00:00:00.000Z",
-    "updated_at": "2023-01-01T00:00:00.000Z",
-    "title": "Movie Title",
-    "overview": "Movie description",
-    "poster_path": "/path/to/poster.jpg"
-  }
-}
-```
-
-#### PUT /api/watchlist/:entryId
-
-Updates a watchlist entry.
-
-**Request Body:**
-
-```json
-{
-  "status": "watching",
-  "notes": "Currently watching, enjoying so far"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "entry": {
-    "entry_id": "123e4567-e89b-12d3-a456-426614174000",
-    "user_id": "123e4567-e89b-12d3-a456-426614174000",
-    "tmdb_id": 12345,
-    "media_type": "movie",
-    "status": "watching",
-    "notes": "Currently watching, enjoying so far",
-    "created_at": "2023-01-01T00:00:00.000Z",
-    "updated_at": "2023-01-02T00:00:00.000Z",
-    "title": "Movie Title",
-    "overview": "Movie description",
-    "poster_path": "/path/to/poster.jpg"
-  }
-}
-```
-
-#### DELETE /api/watchlist/:entryId
-
-Deletes a watchlist entry.
-
-**Response: 204 No Content**
-
-## Activity Feed Endpoints
-
-### User Activity Feed
-
-#### GET /api/activity/me
-
-Returns the authenticated user's activity feed.
-
-**Response: 200 OK**
-
-```json
-{
-  "activities": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "action": "WATCHLIST_ADD",
-      "context": "watchlist",
-      "metadata": {
-        "mediaId": 12345,
-        "mediaType": "movie",
-        "title": "The Matrix"
-      },
-      "created_at": "2023-01-02T00:00:00.000Z",
-      "user": {
-        "user_id": "123e4567-e89b-12d3-a456-426614174000",
-        "username": "johndoe"
-      }
-    }
-  ]
-}
-```
-
-#### GET /api/activity/partner
-
-Returns activity from matched partners only.
-
-**Response: 200 OK**
-
-```json
-{
-  "activities": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "456e7890-e89b-12d3-a456-426614174000",
-      "action": "WATCHLIST_RATE",
-      "context": "watchlist",
-      "metadata": {
-        "mediaId": 12345,
-        "mediaType": "movie",
-        "title": "The Matrix",
-        "rating": 5
-      },
-      "created_at": "2023-01-02T00:00:00.000Z",
-      "user": {
-        "user_id": "456e7890-e89b-12d3-a456-426614174000",
-        "username": "janedoe"
-      }
-    }
-  ]
-}
-```
-
-#### GET /api/activity/feed
-
-Returns a social activity feed containing user's activities and matched partners' activities. Only includes socially relevant activities (excludes login events, searches, password changes, etc.).
-
-**Response: 200 OK**
-
-```json
-{
-  "activities": [
-    {
-      "log_id": "123e4567-e89b-12d3-a456-426614174000",
-      "user_id": "123e4567-e89b-12d3-a456-426614174000",
-      "action": "WATCHLIST_ADD",
-      "context": "watchlist",
-      "metadata": {
-        "mediaId": 12345,
-        "mediaType": "movie",
-        "title": "The Matrix"
-      },
-      "created_at": "2023-01-02T00:00:00.000Z",
-      "user": {
-        "user_id": "123e4567-e89b-12d3-a456-426614174000",
-        "username": "johndoe"
-      }
-    },
-    {
-      "log_id": "456e7890-e89b-12d3-a456-426614174000",
-      "user_id": "456e7890-e89b-12d3-a456-426614174000",
-      "action": "MATCH_ACCEPTED",
-      "context": "match",
-      "metadata": {
-        "partnerId": "123e4567-e89b-12d3-a456-426614174000",
-        "partnerUsername": "johndoe"
-      },
-      "created_at": "2023-01-01T00:00:00.000Z",
-      "user": {
-        "user_id": "456e7890-e89b-12d3-a456-426614174000",
-        "username": "janedoe"
-      }
-    }
-  ]
-}
-```
-
-**Note:** The activity feed filters to show only social activities including:
-
-- Watchlist actions (add, update, remove, rate)
-- Match activities (create, accept)
-- Other socially relevant activities
-
-System activities like login events, searches, password changes, and profile updates are excluded from the social feed.
-
-## Search Endpoints
-
-#### GET /api/search/media
-
-Searches for movies and TV shows.
-
-**Query Parameters:**
-
-- `query` (required): The search term
-
-**Response: 200 OK**
-
-```json
-{
-  "page": 1,
-  "results": [
-    {
-      "id": 12345,
-      "title": "Movie Title",
-      "media_type": "movie",
-      "poster_path": "/path/to/poster.jpg",
-      "overview": "Movie description"
-    }
-  ],
-  "total_pages": 10,
-  "total_results": 100
-}
-```
-
-## Match Endpoints
-
-#### GET /match
-
-Returns watchlist entries that both users have in common.
-
-**Query Parameters:**
-
-- `status` (optional): Filter by status
-- `sort` (optional): Sort field
-- `order` (optional): Sort order
-
-**Response: 200 OK**
-
-```json
-{
-  "matches": [
-    {
-      "tmdbId": 550,
-      "mediaType": "movie",
-      "title": "Fight Club",
-      "posterPath": "/path/to/poster.jpg",
-      "user1": {
-        "status": "to_watch",
-        "rating": null
-      },
-      "user2": {
-        "status": "to_watch",
-        "rating": null
-      }
-    }
-  ],
-  "total": 1
-}
-```
-
-#### GET /match/recommendations
-
-Returns content recommendations based on both users' preferences.
-
-**Response: 200 OK**
-
-```json
-{
-  "recommendations": [
-    {
-      "id": 550,
-      "title": "Fight Club",
-      "mediaType": "movie",
-      "releaseDate": "1999-10-15",
-      "posterPath": "/path/to/poster.jpg",
-      "overview": "An insomniac office worker and a devil-may-care soapmaker form an underground fight club...",
-      "matchScore": 0.85
-    }
-  ],
-  "total": 1
-}
-```
-
-## Error Responses
-
-All endpoints may return the following error responses:
-
-### 400 Bad Request
-
-```json
-{
-  "error": "Bad Request",
-  "message": "Invalid request parameters",
-  "details": {
-    "field": "Description of the error"
-  }
-}
-```
-
-### 401 Unauthorized
-
-```json
-{
-  "error": "Unauthorized",
-  "message": "Authentication required"
-}
-```
-
-### 403 Forbidden
-
-```json
-{
-  "error": "Forbidden",
-  "message": "You do not have permission to access this resource"
-}
-```
-
-### 404 Not Found
-
-```json
-{
-  "error": "Not Found",
-  "message": "The requested resource was not found"
-}
-```
-
-### 500 Internal Server Error
-
-```json
-{
-  "error": "Internal Server Error",
-  "message": "An unexpected error occurred"
-}
-```
-
-## Rate Limiting
-
-The API implements rate limiting to prevent abuse:
-
-- 100 requests per minute per IP address
-- 1000 requests per day per user
-
-Rate limit headers are included in all responses:
-
-```
-X-RateLimit-Limit: 100
-X-RateLimit-Remaining: 99
-X-RateLimit-Reset: 1609459200
-```
-
-## Settings Management
-
-#### GET /api/admin/settings
-
-Returns all application settings. Requires valid admin authentication.
-
-**Query Parameters:**
-
-- `forceRefresh` (optional): Boolean to force refresh from database even if cache is valid
-
-**Response: 200 OK**
-
-```json
-{
-  "general": {
-    "siteName": "PairFlix",
-    "siteDescription": "Find your perfect movie match",
-    "maintenanceMode": false,
-    "defaultUserRole": "user"
-  },
-  "security": {
-    "sessionTimeout": 120,
-    "maxLoginAttempts": 5,
-    "passwordPolicy": {
-      "minLength": 8,
-      "requireUppercase": true,
-      "requireLowercase": true,
-      "requireNumbers": true,
-      "requireSpecialChars": false
-    },
-    "twoFactorAuth": {
-      "enabled": false,
-      "requiredForAdmins": false
-    }
-  },
-  "email": {
-    "smtpServer": "smtp.example.com",
-    "smtpPort": 587,
-    "smtpUsername": "notifications@pairflix.com",
-    "senderEmail": "notifications@pairflix.com",
-    "senderName": "PairFlix Notifications",
-    "emailTemplatesPath": "/templates/email"
-  },
-  "media": {
-    "maxUploadSize": 5,
-    "allowedFileTypes": ["jpg", "jpeg", "png", "gif"],
-    "imageQuality": 85,
-    "storageProvider": "local"
-  },
-  "features": {
-    "enableMatching": true,
-    "enableUserProfiles": true,
-    "enableNotifications": true,
-    "enableActivityFeed": true
-  }
-}
-```
-
-**Note:** Settings are cached and only loaded when a valid authentication token is present. The API will avoid making unnecessary database calls for unauthenticated users.
-
-#### GET /api/admin/settings/:key
-
-Returns a specific setting by key.
-
-**Path Parameters:**
-
-- `key` (required): The setting key to retrieve (e.g., "general.siteName")
-
-**Response: 200 OK**
-
-```json
-{
-  "key": "general.siteName",
-  "value": "PairFlix",
-  "category": "general",
-  "description": "Name of the application shown to users"
-}
-```
-
-#### PUT /api/admin/settings/:key
-
-Updates a specific setting.
-
-**Path Parameters:**
-
-- `key` (required): The setting key to update
-
-**Request Body:**
-
-```json
-{
-  "value": "New Site Name",
-  "category": "general",
-  "description": "Name of the application shown to users"
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Setting updated successfully",
-  "setting": {
-    "key": "general.siteName",
-    "value": "New Site Name",
-    "category": "general",
-    "description": "Name of the application shown to users",
-    "updated_at": "2025-05-23T12:00:00.000Z"
-  }
-}
-```
-
-#### PUT /api/admin/settings
-
-Updates multiple settings at once.
-
-**Request Body:**
-
-```json
-{
-  "general.siteName": "New Site Name",
-  "general.maintenanceMode": true,
-  "features.enableMatching": false
-}
-```
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Settings updated successfully",
-  "updatedCount": 3
-}
-```
-
-#### DELETE /api/admin/settings/:key
-
-Deletes a specific setting.
-
-**Path Parameters:**
-
-- `key` (required): The setting key to delete
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Setting deleted successfully"
-}
-```
-
-#### POST /api/admin/settings/reset
-
-Resets all settings to default values.
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "All settings reset to default values",
-  "settingsCount": 25
-}
-```
-
-#### POST /api/admin/settings/validate
-
-Validates the current settings configuration.
-
-**Response: 200 OK**
-
-```json
-{
-  "success": true,
-  "message": "Settings configuration validated successfully",
-  "issues": []
-}
-```
-
-**Response: 400 Bad Request** (if validation issues found)
-
-```json
-{
-  "success": false,
-  "message": "Settings configuration has issues",
-  "issues": [
-    {
-      "key": "email.smtpPort",
-      "message": "SMTP port must be a number between 1-65535"
-    }
-  ]
-}
-```
-
-#### GET /api/admin/client-settings
-
-Returns a simplified subset of settings intended for client application use.
-
-**Response: 200 OK**
-
-```json
-{
-  "siteName": "PairFlix",
-  "theme": {
-    "primaryColor": "#1976d2",
-    "secondaryColor": "#dc004e",
-    "darkMode": true
-  },
-  "features": {
-    "enableNotifications": true,
-    "enableActivityFeed": true
-  }
-}
-```
+- `mood` is `funny`, `dark`, `feelgood`, `tense`, `romantic`, `thoughtful` or `action`. `minutes` is 15 to 600.
+- `region` is a 2-letter country code. A free household is always given its locked region (`regionLock`), here and in history and
+  launch, whatever it sends.
+- A free household has 3 picks a day, reset at midnight UTC. Over it, the answer is 402 `pick_quota_exceeded` with
+  the `entitlements`. A pick that fails does not count.
+- 404 means that no title fits.
+
+## Demo (`/api/demo`)
+
+| Endpoint     | Input                | Returns              | Notes                                                                                   |
+| ------------ | -------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `POST /pick` | As for a normal pick | As for a normal pick | No account needed. The visitor's country, from Cloudflare, replaces `region` when known |
+
+## Billing (`/api/billing`)
+
+| Endpoint        | Returns                          | Notes                                                                     |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------- |
+| `GET /status`   | `{ configured }`                 | Public. Whether Stripe is set up                                          |
+| `POST /webhook` | `{ received: true, duplicate? }` | For Stripe only, checked by its signature. 501 when the secret is not set |
+
+## Admin (`/api/admin`)
+
+Every route needs a session, the `admin` role and two-factor authentication turned on. Without either, the answer is 403.
+
+### Users
+
+A user is `{ id, username, email, role, status, emailVerified, failedLoginAttempts, lockedUntil, lastLogin, createdAt }`.
+`role` is `user` or `admin`. `status` is `active`, `inactive`, `pending`, `suspended` or `banned`.
+
+| Endpoint                                    | Input                                                         | Returns                                                                             | Notes                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /dashboard-stats`                      |                                                               | `{ totalUsers, activeUsers, totalHouseholds, premiumHouseholds, recentErrorCount }` |                                                                                                  |
+| `GET /users`                                | Query: `search?`, `role?`, `status?`, `sortBy?`, `sortOrder?` | Paged                                                                               | `sortBy` is `createdAt`, `username`, `email` or `lastLogin`                                      |
+| `GET /users/export`                         | Query: `role?`, `status?`                                     | CSV file                                                                            |                                                                                                  |
+| `POST /users`                               | `username`, `email`, `password`, `role?`, `status?`           | 201, the user                                                                       |                                                                                                  |
+| `GET /users/:userId`                        |                                                               | The user                                                                            |                                                                                                  |
+| `PATCH /users/:userId`                      | `username?`, `email?`, `role?`, `status?`                     | The user                                                                            | To suspend or ban, use the status route, which also ends sessions                                |
+| `DELETE /users/:userId`                     |                                                               | 204                                                                                 |                                                                                                  |
+| `PATCH /users/:userId/status`               | `status`, `reason?`                                           | The user                                                                            | Suspending or banning ends all sessions. Emails the user when set to active, suspended or banned |
+| `POST /users/:userId/reset-password`        | `sendEmail?` (default true)                                   | `{ ok: true }` or `{ newPassword }`                                                 | Returns the new password only when `sendEmail` is false                                          |
+| `POST /users/:userId/force-password-reset`  |                                                               | `{ ok: true }`                                                                      | Emails a reset link. The old password stops working                                              |
+| `POST /users/:userId/resend-verification`   |                                                               | `{ ok: true }`                                                                      | 400 `already_verified`                                                                           |
+| `POST /users/:userId/unlock`                |                                                               | The user                                                                            | Ends a lock from failed logins                                                                   |
+| `GET /locked-accounts`                      |                                                               | Paged                                                                               |                                                                                                  |
+| `GET /users/:userId/sessions`               |                                                               | `{ sessions: [{ id, ipAddress, userAgent, deviceInfo, createdAt, expiresAt }] }`    |                                                                                                  |
+| `DELETE /users/:userId/sessions/:sessionId` |                                                               | 204                                                                                 |                                                                                                  |
+| `DELETE /users/:userId/sessions`            |                                                               | `{ terminated }`                                                                    | The number of sessions ended                                                                     |
+
+### Audit log
+
+| Endpoint                    | Input                                | Returns                                                    | Notes                                                |
+| --------------------------- | ------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /audit-logs`           | Query: `page`, `limit`               | Paged `{ id, level, message, context, source, createdAt }` | `limit` defaults to 100, at most 500                 |
+| `GET /audit-logs/:level`    | Query: `page`, `limit`               | As above                                                   | `level` is `info`, `warn`, `error` or `debug`        |
+| `GET /audit-logs/sources`   |                                      | `{ sources }`                                              |                                                      |
+| `GET /audit-logs/stats`     |                                      | `{ total, byLevel, oldestAt, newestAt }`                   |                                                      |
+| `POST /audit-logs/rotation` | `retentionDays?`, a number per level | `{ deleted }`, a number per level                          | Deletes old entries now. A nightly job does the same |
+
+### Settings
+
+| Endpoint          | Input                  | Returns      | Notes                                        |
+| ----------------- | ---------------------- | ------------ | -------------------------------------------- |
+| `GET /settings`   |                        | All settings | A nested object                              |
+| `PATCH /settings` | The settings to change | All settings | Send the same nested shape with only changes |
+
+### Content and reports
+
+Content is `{ id, title, type, status, reportedCount, removalReason, createdAt, updatedAt }`. `type` is `movie`, `show` or
+`episode`. `status` is `active`, `pending`, `flagged` or `removed`.
+
+| Endpoint                            | Input                                                         | Returns                                                                                  | Notes                                               |
+| ----------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `GET /content`                      | Query: `search?`, `type?`, `status?`, `sortBy?`, `sortOrder?` | Paged                                                                                    | `sortBy` is `reportedCount`, `createdAt` or `title` |
+| `PATCH /content/:contentId`         | `title?`, `status?`                                           | The content                                                                              |                                                     |
+| `PATCH /content/:contentId/flag`    |                                                               | The content                                                                              |                                                     |
+| `PATCH /content/:contentId/approve` |                                                               | The content                                                                              |                                                     |
+| `PATCH /content/:contentId/remove`  | `reason?`                                                     | The content                                                                              |                                                     |
+| `GET /content/:contentId/reports`   |                                                               | `{ reports: [{ id, reason, details, status, createdAt, updatedAt, reporterUsername }] }` |                                                     |
+| `PATCH /reports/:reportId/dismiss`  |                                                               | `{ id, status }`                                                                         |                                                     |
+
+## Health (`/health`)
+
+| Endpoint     | Returns            | Notes                                                           |
+| ------------ | ------------------ | --------------------------------------------------------------- |
+| `GET /`      | `{ status: "ok" }` | Does not touch the database                                     |
+| `GET /ready` | `{ status: "ok" }` | Checks the database. 503 `{ status: "degraded" }` when it fails |
+
+## Developer tools (`/api/ops`)
+
+Used by the `eng` CLI, not by the apps. It takes a GitHub token instead of a session, and only members of the `pairflix` team on
+GitHub get in.
