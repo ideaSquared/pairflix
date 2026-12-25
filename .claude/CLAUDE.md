@@ -1,8 +1,6 @@
 # CLAUDE.md
 
-Behavioral guidelines to reduce common LLM coding mistakes, plus the Pairflix-specific conventions that override or extend them.
-
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+Pairflix's own conventions. Keep each change to what was asked, and ask when a request can be read in more than one way.
 
 > **Cloudflare stack — ADR 0001.** Pairflix runs on **pnpm + Turborepo**, `apps/*` + `services/*` +
 > `packages/*`, a **Hono** Worker API, **Drizzle + D1**, **R2**, and **Workers static assets** frontends —
@@ -11,73 +9,6 @@ Behavioral guidelines to reduce common LLM coding mistakes, plus the Pairflix-sp
 > (a live D1 database, an actual `wrangler deploy`) is the remaining step, documented as a known gap
 > in `docs/dev-setup.md`. Read `docs/adr/0001-cloudflare-stack.md`, `docs/architecture.md`, and
 > `docs/db-schema.md` before structural work.
-
-## 1. Think Before Coding
-
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
-
-Before implementing:
-
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them — don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-
-## 2. Simplicity First
-
-**Minimum code that solves the problem. Nothing speculative.**
-
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
-
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
-
-## 3. Surgical Changes
-
-**Touch only what you must. Clean up only your own mess.**
-
-When editing existing code:
-
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it — don't delete it.
-
-When your changes create orphans:
-
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
-
-The test: every changed line should trace directly to the user's request.
-
-## 4. Goal-Driven Execution
-
-**Define success criteria. Loop until verified.**
-
-Transform tasks into verifiable goals:
-
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
-
-For multi-step tasks, state a brief plan:
-
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
-
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-
----
-
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
-
-# Pairflix — Development Guidelines
 
 ## What Pairflix is
 
@@ -116,7 +47,7 @@ Extend along the existing seams. Don't introduce parallel structures.
 **Preferred tools:**
 
 - **Language:** TypeScript (strict mode)
-- **Package manager / build:** pnpm 10 + Turborepo
+- **Package manager / build:** pnpm 12 + Turborepo (`packageManager` in `package.json` pins the exact version)
 - **API:** Hono on Cloudflare Workers
 - **Data:** Drizzle ORM on Cloudflare D1 (SQLite); R2 for blobs
 - **Auth:** opaque session cookie in D1 + PBKDF2 (Web Crypto) + double-submit CSRF
@@ -273,19 +204,12 @@ Request → Hono route module → middleware → lib (business logic) → Drizzl
 
 ### Logging & errors
 
-- Log through `@ideasquared/log` via `services/api/src/lib/log.ts`, never `console.*`. Don't leave
-  stray debug logs in checked-in code.
+- Server code logs through `@ideasquared/log` only (`services/api/src/lib/log.ts`); never `console.*`. CI fails on
+  console calls in `services/api/src` (`no-console` in `.oxlintrc.json`).
+- No personal data or secrets in logs. Log ids, not people.
+- Load the `logging` skill (`.claude/skills/logging/SKILL.md`) before adding or changing a log line.
 - Custom error classes (`NotFoundError`, `ValidationError`, …) carry a `statusCode`; a Hono `onError`
   handler translates them to the error response shape. Throw from `lib`; don't `try/catch` to swallow.
-
----
-
-## Logging
-
-- Server code logs through `@ideasquared/log` only (`services/api/src/lib/log.ts`); never `console.*`.
-- No personal data or secrets in logs. Log ids, not people.
-- CI fails on console calls in `services/api/src` (`no-console` in `.oxlintrc.json`).
-- Load the `logging` skill (`.claude/skills/logging/SKILL.md`) before adding or changing a log line.
 
 ---
 
@@ -394,7 +318,4 @@ Promote a component to `packages/lib.components` only when a second consumer nee
    `docs/db-schema.md` for context.
 2. Before touching schema or a migration, confirm it doesn't conflict with the migration phase in
    `docs/roadmap.md`.
-3. State assumptions. Ask before introducing new dependencies, new top-level folders, or new external services.
-4. Match the existing style of the file you're editing — even when you'd do it differently.
-
-When uncertain: surface the tradeoff, propose the simplest viable option, and ask.
+3. Ask before introducing new dependencies, new top-level folders, or new external services.

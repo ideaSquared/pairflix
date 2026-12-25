@@ -21,7 +21,7 @@ Only touch this app if a task explicitly names admin scope (see the repo root `C
 
 ### Prerequisites
 
-- Node.js 24.x (see the repo root `.nvmrc`) and pnpm 10
+- Node.js 24.x (see the repo root `.nvmrc`) and pnpm 12
 - `services/api` running (`pnpm --filter @pairflix/api dev`) -- the admin app proxies `/api/*` to it
 - An admin account (see `docs/dev-setup.md`'s seed data, or `POST /api/auth/bootstrap-admin`)
 
