@@ -32,7 +32,7 @@ onboarding, the Tonight picker, pick history, household management, and billing.
 
 ### Prerequisites
 
-- Node.js 24.x (see the repo root `.nvmrc`) and pnpm 10
+- Node.js 24.x (see the repo root `.nvmrc`) and pnpm 12
 - `services/api` running (`pnpm --filter @pairflix/api dev`) -- the client proxies `/api/*` to it
 
 ### Installation
