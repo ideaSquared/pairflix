@@ -30,7 +30,7 @@ import {
 import { verifySecondFactor } from '../lib/two-factor';
 import { authedUserId, requireAuth } from '../middleware/auth';
 import { requireCsrfToken } from '../middleware/csrf';
-import { ipRateLimit } from '../middleware/ip-rate-limit';
+import { ipRateLimit, userRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
 import type { AppEnv } from '../types';
 import { log } from '../lib/log';
@@ -39,8 +39,8 @@ export const authRoutes = new Hono<AppEnv>();
 
 const VERIFY_EMAIL_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
-/** Per-IP budget for the unauthenticated routes below ('/register', '/login', '/forgot-password',
- * '/reset-password', '/resend-verification') -- '/login' additionally has its own account-level
+/** Default budget for the limited routes below -- per IP, except '/verify-email/resend', which is
+ * per user. '/login' additionally has its own account-level
  * lockout (see `recordFailure` below), but that alone lets anyone lock any account by email alone,
  * so it's not a substitute for an IP budget. */
 const IP_RATE_LIMIT = 5;
@@ -389,8 +389,16 @@ authRoutes.get('/me', async c => {
   return c.json({ data: user });
 });
 
+/** Twice the default: opening the link again, or reloading the page, sends another request. */
+const verifyEmailRateLimit = ipRateLimit({
+  routeName: 'verify-email',
+  limit: 10,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
+});
+
 authRoutes.post(
   '/verify-email',
+  verifyEmailRateLimit,
   validate('json', VerifyEmailRequestSchema),
   async c => {
     const input = c.req.valid('json');
@@ -486,36 +494,47 @@ authRoutes.post(
   }
 );
 
-authRoutes.post('/verify-email/resend', requireAuth, async c => {
-  const userId = authedUserId(c);
-  const db = createDb(c.env.DB);
-  const user = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      emailVerified: users.emailVerified,
-    })
-    .from(users)
-    .where(eq(users.id, userId))
-    .get();
-  if (!user) return c.json({ error: 'Not found' }, 404);
-  if (user.emailVerified) return c.json({ data: { alreadyVerified: true } });
-
-  const verifyToken = randomToken();
-  await db.insert(authTokens).values({
-    id: await hashToken(verifyToken),
-    userId: user.id,
-    purpose: 'verify_email',
-    expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-    createdAt: new Date(),
-  });
-  await sendVerificationEmail(c.env, user.email, verifyToken);
-  await auditInfo(db, 'Verification email resent', 'auth', {
-    userId: user.id,
-    email: user.email,
-  });
-  return c.json({ data: { sent: true } });
+const verifyEmailResendRateLimit = userRateLimit({
+  routeName: 'verify-email-resend',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
+
+authRoutes.post(
+  '/verify-email/resend',
+  requireAuth,
+  verifyEmailResendRateLimit,
+  async c => {
+    const userId = authedUserId(c);
+    const db = createDb(c.env.DB);
+    const user = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        emailVerified: users.emailVerified,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!user) return c.json({ error: 'Not found' }, 404);
+    if (user.emailVerified) return c.json({ data: { alreadyVerified: true } });
+
+    const verifyToken = randomToken();
+    await db.insert(authTokens).values({
+      id: await hashToken(verifyToken),
+      userId: user.id,
+      purpose: 'verify_email',
+      expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
+      createdAt: new Date(),
+    });
+    await sendVerificationEmail(c.env, user.email, verifyToken);
+    await auditInfo(db, 'Verification email resent', 'auth', {
+      userId: user.id,
+      email: user.email,
+    });
+    return c.json({ data: { sent: true } });
+  }
+);
 
 /**
  * Unauthenticated counterpart to '/verify-email/resend' -- registering no longer starts a session
@@ -741,6 +760,12 @@ authRoutes.post(
   }
 );
 
+const bootstrapAdminRateLimit = ipRateLimit({
+  routeName: 'bootstrap-admin',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
+});
+
 /**
  * One-time way to create the first prod admin without direct DB access -- self-disabling rather
  * than tracked by a "used" flag: it only succeeds while zero admins exist, so once the first admin
@@ -751,34 +776,39 @@ authRoutes.post(
  * `requireAdmin` also demands TOTP enrollment, so a freshly-bootstrapped admin still can't reach
  * other admin routes until they enroll via `POST /api/me/2fa/enroll`.
  */
-authRoutes.post('/bootstrap-admin', requireAuth, async c => {
-  const secret = c.env.ADMIN_BOOTSTRAP_SECRET;
-  if (!secret) return c.json({ error: 'Bootstrap not configured' }, 501);
+authRoutes.post(
+  '/bootstrap-admin',
+  bootstrapAdminRateLimit,
+  requireAuth,
+  async c => {
+    const secret = c.env.ADMIN_BOOTSTRAP_SECRET;
+    if (!secret) return c.json({ error: 'Bootstrap not configured' }, 501);
 
-  const provided = c.req.header('x-bootstrap-secret') ?? '';
-  if (!timingSafeEqual(provided, secret))
-    return c.json({ error: 'Forbidden' }, 403);
+    const provided = c.req.header('x-bootstrap-secret') ?? '';
+    if (!timingSafeEqual(provided, secret))
+      return c.json({ error: 'Forbidden' }, 403);
 
-  const db = createDb(c.env.DB);
-  const existingAdmin = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.role, 'admin'))
-    .get();
-  if (existingAdmin) return c.json({ error: 'An admin already exists' }, 409);
+    const db = createDb(c.env.DB);
+    const existingAdmin = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, 'admin'))
+      .get();
+    if (existingAdmin) return c.json({ error: 'An admin already exists' }, 409);
 
-  const userId = authedUserId(c);
-  const updated = await db
-    .update(users)
-    .set({ role: 'admin' })
-    .where(eq(users.id, userId))
-    .returning({ id: users.id, email: users.email, role: users.role })
-    .get();
-  if (updated) {
-    await auditInfo(db, 'Bootstrapped first admin', 'auth', {
-      userId: updated.id,
-      email: updated.email,
-    });
+    const userId = authedUserId(c);
+    const updated = await db
+      .update(users)
+      .set({ role: 'admin' })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id, email: users.email, role: users.role })
+      .get();
+    if (updated) {
+      await auditInfo(db, 'Bootstrapped first admin', 'auth', {
+        userId: updated.id,
+        email: updated.email,
+      });
+    }
+    return c.json({ data: updated });
   }
-  return c.json({ data: updated });
-});
+);

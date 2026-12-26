@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { log } from '../lib/log';
 import { createOpsCommands } from '../ops/commands';
 import { OPS_BASE_PATH } from '../ops/paths';
+import { ipRateLimit } from '../middleware/ip-rate-limit';
 import type { AppEnv } from '../types';
 
 /**
@@ -19,6 +20,16 @@ import type { AppEnv } from '../types';
 const OPS_TEAM = { org: 'ideaSquared', team: 'pairflix' };
 
 export const opsRoutes = new Hono<AppEnv>();
+
+/** One `eng ops` command is two requests (catalog, then invoke), so this is 60 commands. It runs
+ * before the token check, so rejected tokens count and cannot be used to flood GitHub. */
+const opsRateLimit = ipRateLimit({
+  routeName: 'ops',
+  limit: 120,
+  windowMinutes: 5,
+});
+
+opsRoutes.use('*', opsRateLimit);
 
 opsRoutes.all('/*', c =>
   createOpsHandler({

@@ -57,6 +57,7 @@ import {
   sendVerificationEmail,
 } from '../lib/email';
 import { requireAdmin, requireAuth } from '../middleware/auth';
+import { ipRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
 import type { AppEnv } from '../types';
 
@@ -72,7 +73,16 @@ const isAuditLogLevel = (value: string): value is AuditLogEntry['level'] =>
 
 export const adminRoutes = new Hono<AppEnv>();
 
-adminRoutes.use('*', requireAuth, requireAdmin);
+/** One budget for the whole group. An admin page loads with a few requests, so this leaves room for
+ * several admins behind one IP; the short window keeps a 429 short. */
+const adminRateLimit = ipRateLimit({
+  routeName: 'admin',
+  limit: 300,
+  windowMinutes: 5,
+});
+
+// The limiter comes first so that requests the gates reject count too.
+adminRoutes.use('*', adminRateLimit, requireAuth, requireAdmin);
 
 adminRoutes.get('/dashboard-stats', async c => {
   const db = createDb(c.env.DB);

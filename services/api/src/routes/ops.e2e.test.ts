@@ -4,6 +4,7 @@ import {
   callApp,
   createLoggedInUser,
   postJson,
+  uniqueIp,
   type Cookies,
 } from '../test/test-helpers';
 
@@ -195,6 +196,25 @@ describe('ops auth', () => {
     const result = await invokeOps('household.delete', {});
     expect(result.status).toBe(404);
     expect(result.body.error?.code).toBe('not_found');
+  });
+});
+
+describe('IP rate limiting', () => {
+  it('counts rejected tokens, then blocks that IP and no other', async () => {
+    const ip = uniqueIp();
+    const catalog = (token: string, from: string) =>
+      callApp<OpsBody>('/api/ops/catalog', {
+        headers: { authorization: `Bearer ${token}` },
+        ip: from,
+      });
+
+    const rejected = await Promise.all(
+      Array.from({ length: 120 }, () => catalog('nope', ip))
+    );
+    expect(rejected.every(result => result.status === 401)).toBe(true);
+
+    expect((await catalog(MEMBER_TOKEN, ip)).status).toBe(429);
+    expect((await catalog(MEMBER_TOKEN, uniqueIp())).status).toBe(200);
   });
 });
 

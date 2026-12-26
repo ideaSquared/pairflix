@@ -17,6 +17,7 @@ import {
   registerUser,
   suspendDirectly,
   uniqueIp,
+  type Cookies,
 } from '../test/test-helpers';
 
 let counter = 0;
@@ -1161,6 +1162,89 @@ describe('IP rate limiting on public auth endpoints', () => {
       { ip }
     );
     expect(sixth.status).toBe(429);
+  });
+});
+
+describe('IP rate limiting on /verify-email', () => {
+  it('blocks the 11th call from the same IP, but not another IP', async () => {
+    const ip = uniqueIp();
+    const verify = (from: string) =>
+      postJson(
+        '/api/auth/verify-email',
+        { token: 'a'.repeat(64) },
+        {},
+        { ip: from }
+      );
+
+    for (let i = 0; i < 10; i++) {
+      expect((await verify(ip)).status).toBe(400);
+    }
+
+    const blocked = await verify(ip);
+    expect(blocked.status).toBe(429);
+    expect(blocked.response.headers.get('Retry-After')).toBe('900');
+    expect((await verify(uniqueIp())).status).toBe(400);
+  });
+});
+
+describe('per-user rate limiting on /verify-email/resend', () => {
+  it('blocks the 6th call by one user even when every call has a new IP', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const other = await createLoggedInUser(uniqueEmail());
+    const resend = (as: Cookies) =>
+      postJson('/api/auth/verify-email/resend', {}, as, { ip: uniqueIp() });
+
+    for (let i = 0; i < 5; i++) {
+      expect((await resend(cookies)).status).toBe(200);
+    }
+
+    expect((await resend(cookies)).status).toBe(429);
+    expect((await resend(other.cookies)).status).toBe(200);
+  });
+});
+
+describe('IP rate limiting on /bootstrap-admin', () => {
+  it('counts wrong secrets, then blocks even the right one', async () => {
+    const ip = uniqueIp();
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const seeded = await getCsrfToken(cookies);
+    const bootstrap = (secret: string) =>
+      callApp('/api/auth/bootstrap-admin', {
+        method: 'POST',
+        cookies: seeded.cookies,
+        ip,
+        headers: {
+          'x-csrf-token': seeded.csrfToken,
+          'x-bootstrap-secret': secret,
+        },
+      });
+
+    for (let i = 0; i < 5; i++) {
+      expect((await bootstrap('wrong-secret')).status).toBe(403);
+    }
+
+    expect((await bootstrap('test-bootstrap-secret')).status).toBe(429);
+  });
+});
+
+describe('IPv6 rate limiting', () => {
+  it('shares one budget across a /64 and keeps the next /64 separate', async () => {
+    const attempt = (ip: string) =>
+      postJson(
+        '/api/auth/login',
+        { email: uniqueEmail(), password: 'WrongPass123' },
+        {},
+        { ip }
+      );
+
+    for (let i = 1; i <= 5; i++) {
+      expect((await attempt(`2001:db8:1:2::${i}`)).status).toBe(401);
+    }
+
+    expect((await attempt('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).status).toBe(
+      429
+    );
+    expect((await attempt('2001:db8:1:3::1')).status).toBe(401);
   });
 });
 

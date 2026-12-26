@@ -64,6 +64,13 @@
       "when": 1797470629930,
       "tag": "0008_drop_plaintext_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798260050253,
+      "tag": "0009_rate_limit_key_created_index",
+      "breakpoints": true
     }
   ]
 }

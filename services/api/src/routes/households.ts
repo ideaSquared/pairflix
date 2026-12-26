@@ -43,6 +43,7 @@ import {
   requireHouseholdMember,
   requireHouseholdOwner,
 } from '../middleware/household';
+import { ipRateLimit, userRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
 import type { AppEnv } from '../types';
 import { log } from '../lib/log';
@@ -95,9 +96,17 @@ householdsRoutes.post(
   }
 );
 
+/** Per user, not per household: an owner of several households still has one budget. */
+const createInviteRateLimit = userRateLimit({
+  routeName: 'invite-create',
+  limit: 20,
+  windowMinutes: 1440,
+});
+
 householdsRoutes.post(
   '/:id/invites',
   requireHouseholdOwner,
+  createInviteRateLimit,
   validate('json', CreateInviteRequestSchema),
   async c => {
     const householdId = c.req.param('id');
@@ -114,13 +123,24 @@ householdsRoutes.post(
   }
 );
 
-householdsRoutes.post('/invites/:token/accept', async c => {
-  const userId = authedUserId(c);
-  const token = c.req.param('token');
-  const db = createDb(c.env.DB);
-  const result = await acceptInvite(db, token, userId);
-  return c.json(result);
+/** Per IP, so guessing tokens from several accounts shares one budget. */
+const acceptInviteRateLimit = ipRateLimit({
+  routeName: 'invite-accept',
+  limit: 10,
+  windowMinutes: 15,
 });
+
+householdsRoutes.post(
+  '/invites/:token/accept',
+  acceptInviteRateLimit,
+  async c => {
+    const userId = authedUserId(c);
+    const token = c.req.param('token');
+    const db = createDb(c.env.DB);
+    const result = await acceptInvite(db, token, userId);
+    return c.json(result);
+  }
+);
 
 householdsRoutes.post(
   '/:id/pick',

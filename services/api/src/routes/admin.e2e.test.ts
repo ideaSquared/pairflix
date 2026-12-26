@@ -944,3 +944,27 @@ describe('admin routes -- dashboard', () => {
     expect(typeof result.body.premiumHouseholds).toBe('number');
   });
 });
+
+describe('IP rate limiting on /api/admin', () => {
+  it('counts every request across the group, then blocks that IP and no other', async () => {
+    const ip = uniqueIp();
+    const { cookies } = await createLoggedInAdmin(uniqueEmail());
+    const get = (path: string, from: string) =>
+      callApp(`/api/admin${path}`, { cookies, ip: from });
+
+    const allowed = [
+      ...(await Promise.all(
+        Array.from({ length: 299 }, () => callApp('/api/admin/users', { ip }))
+      )),
+      await get('/settings', ip),
+    ];
+    expect(allowed.map(result => result.status)).toEqual([
+      ...Array.from({ length: 299 }, () => 401),
+      200,
+    ]);
+
+    expect((await get('/dashboard-stats', ip)).status).toBe(429);
+    expect((await get('/users', ip)).status).toBe(429);
+    expect((await get('/dashboard-stats', uniqueIp())).status).toBe(200);
+  });
+});

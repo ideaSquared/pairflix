@@ -124,16 +124,24 @@ export const authTokens = sqliteTable('auth_tokens', {
 });
 ```
 
-`rateLimitHits` (migration `0001`) backs the D1-based IP rate limiter on the unauthenticated auth
-routes (`register`, `forgot-password`, `resend-verification`) — one row per request, counted rather
-than read individually; `key` is `<routeName>:<ip>` so each route's budget is independent:
+`rateLimitHits` (migration `0001`) backs the D1-based rate limiter (`middleware/ip-rate-limit.ts`; the
+limited routes are listed in `services/api/docs/SECURITY.md`) — one row per allowed request, counted
+rather than read individually. `key` is `<routeName>:<ip>`, with an IPv6 address stored as its /64, or
+`<routeName>:user:<userId>` for a per-user limit, so each route's budget is independent. The index on
+`key` and `createdAt` (migration `0009`) means a count reads only the rows inside the window:
 
 ```ts
-export const rateLimitHits = sqliteTable('rate_limit_hits', {
-  id: text('id').primaryKey(),
-  key: text('key').notNull(), // `<routeName>:<ip>`
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-});
+export const rateLimitHits = sqliteTable(
+  'rate_limit_hits',
+  {
+    id: text('id').primaryKey(),
+    key: text('key').notNull(), // `<routeName>:<ip>` or `<routeName>:user:<userId>`
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  table => [
+    index('idx_rate_limit_hits_key_created').on(table.key, table.createdAt),
+  ]
+);
 ```
 
 ## Households
@@ -522,6 +530,7 @@ the cookie value (no column change), so existing plaintext rows could never matc
 `0008_drop_plaintext_tokens.sql` deletes the `verify_email` and `change_email` rows of `auth_tokens`
 and every `household_invites` row: `auth_tokens.id` (for every purpose) and `household_invites.token`
 now store the sha256 of the token (no column change), so existing plaintext rows could never match.
+`0009_rate_limit_key_created_index.sql` replaces the `rate_limit_hits` index on `key` with one on `(key, created_at)`.
 
 `services/api/wrangler.jsonc`'s `d1_databases[].database_id` is a placeholder until a real D1 database
 is provisioned in a Cloudflare account (`wrangler d1 create pairflix-db`) — `--remote` won't work until
