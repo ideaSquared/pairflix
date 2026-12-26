@@ -1,7 +1,7 @@
 # Pairflix documentation
 
 > **Pairflix is the household "what should WE watch tonight" decision layer.** Pre-launch alpha.
-> The platform is re-platforming onto Cloudflare (ADR 0001). Docs that predate the pivot are marked
+> The platform runs on Cloudflare (ADR 0001). Docs that predate the pivot are marked
 > **historical** below — don't build from them.
 
 ## Start here
@@ -20,20 +20,17 @@
 
 ADRs live in [`docs/adr/`](./adr/). Add one for any decision that reframes how the system is built.
 
-## Target layout
-
-The re-platform moves the code to the sibling-repo layout (`adopt-dont-shop` / `creatorgrid`):
+## Repository layout
 
 ```
 apps/client · apps/admin        # Vite + React SPAs on Workers static assets
 services/api                     # Hono Worker (routes / middleware / lib)
 packages/db                      # Drizzle schema + client + migrations
-packages/lib.*                   # shared components / types / api / utils / validation
+packages/lib.components          # shared UI components
+packages/lib.validation          # shared request schemas
+e2e/                             # Playwright end-to-end tests
 docs/                            # this directory
 ```
-
-Until the cutover phase lands, the code still lives in `backend/`, `app.client/`, `app.admin/`,
-`lib.components/` on npm — see the roadmap for which phase each piece is in.
 
 ## Historical (pre-pivot — retained for context, not current)
 

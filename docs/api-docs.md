@@ -45,7 +45,7 @@ Request bodies are JSON with `Content-Type: application/json`; anything else get
 | 409    | Conflict, such as `email_taken` or `username_taken`                                               |
 | 410    | `invite_invalid_or_expired`                                                                       |
 | 415    | The body is not JSON                                                                              |
-| 429    | Too many requests. `Retry-After` gives the seconds to wait                                        |
+| 429    | Too many requests, or a locked account. See [Rate limits](#rate-limits) for `Retry-After`         |
 | 501    | A feature that is not configured in this environment                                              |
 | 502    | An outside service, such as TMDb, failed                                                          |
 
@@ -64,6 +64,10 @@ Lists marked "paged" take `page` (from 1) and `limit` (default 20, at most 100) 
 
 Routes marked "limited" allow 5 requests per IP address in 15 minutes, counted per route, unless the table says otherwise. The
 demo pick allows 3 in 24 hours. All of `/api/admin` shares 300 requests per IP address in 5 minutes, and all of `/api/ops` shares 120. An IPv6 address counts with the rest of its /64.
+
+A 429 from these limits, or from logging in to a locked account, has a `Retry-After` header: the seconds to wait. For a rate
+limit it is always the full window, so a retry may work sooner. A 429 with the error `TMDb rate limit exceeded` has no
+`Retry-After`. It means that TMDb is limiting the API, and can come from both pick routes and the taste-onboarding deck.
 
 ## Accounts (`/api/auth`)
 
@@ -85,8 +89,11 @@ demo pick allows 3 in 24 hours. All of `/api/admin` shares 300 requests per IP a
 - A username has 3 to 30 letters, numbers, underscores or hyphens.
 - When an account has two-factor authentication, `POST /login` without `totpCode` returns 401 `TOTP code required`. Ask for the
   code and send the request again. A backup code works too, once.
-- `POST /login` returns 403 for an account that is suspended, banned, pending or unverified, or that must reset its password, and
-  429 while it is locked after too many failed attempts.
+- `POST /login` with a wrong password always returns 401 `Invalid email or password`, whatever the state of the account.
+- With the right password, it returns 403 for an account that is suspended, banned, pending or unverified, or that must reset its
+  password.
+- Five failed attempts in a row, counting wrong two-factor codes, lock an account for 15 minutes. With the right password, a locked
+  account gets 429 `Too many failed attempts` with `Retry-After`; a wrong password still gets 401.
 
 ## Your own account (`/api/me`)
 
