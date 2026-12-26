@@ -1,39 +1,36 @@
 import { createDb } from '@pairflix/db';
 import { sql } from 'drizzle-orm';
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { newId } from '../lib/id';
+import { ipBucket } from '../lib/ipBucket';
 import type { AppEnv } from '../types';
+import { authedUserId } from './auth';
 
-type IpRateLimitOptions = {
-  /** Distinguishes this route's budget from others sharing the same IP -- part of the storage key. */
+type RateLimitOptions = {
+  /** Distinguishes this route's budget from others sharing the same caller -- part of the storage key. */
   routeName: string;
-  /** Requests allowed per IP within `windowMinutes` before a 429. */
+  /** Requests allowed per caller within `windowMinutes` before a 429. */
   limit: number;
+  /** At most 1440: the nightly retention sweep (`lib/retention.ts`) deletes older rows. */
   windowMinutes: number;
 };
 
 /**
- * Per-IP rate limiter, primarily for unauthenticated routes (registration, login,
- * forgot-password/reset-password, resend-verification) that run before any session exists, so
- * there's no user id to key on -- also reused for the authenticated 2FA verify/disable routes
- * (`routes/me.ts`), where the resource being brute-forced (a 6-digit code) has no other per-IP
- * throttle. Counts `rateLimitHits` rows sharing this route+IP key rather than a separate counter
- * binding.
+ * Counts `rateLimitHits` rows sharing this route+caller key rather than a separate counter binding.
+ * An allowed request costs one insert and a blocked one none. Old rows are pruned by the nightly
+ * retention sweep (`lib/retention.ts`), so the table does not grow without bound.
  *
- * Old rows are pruned by the nightly retention sweep (`lib/retention.ts`), so the table does not
- * grow without bound on unauthenticated traffic.
+ * `callerOf` names who the budget belongs to; null skips the limit.
  */
-export const ipRateLimit = (options: IpRateLimitOptions) => {
-  const { routeName, limit, windowMinutes } = options;
-
-  return createMiddleware<AppEnv>(async (c, next) => {
-    const ip = c.req.header('cf-connecting-ip');
-    // Real Cloudflare edge always sets this header -- its absence means the request never passed
-    // through Cloudflare (local `wrangler dev`, or a test calling the Worker's fetch export
-    // directly without one). Skipping in that case only affects local/dev; anything reaching
-    // production always has a real `cf-connecting-ip`.
-    if (!ip) return next();
-    const key = `${routeName}:${ip}`;
+const rateLimit = (
+  { routeName, limit, windowMinutes }: RateLimitOptions,
+  callerOf: (c: Context<AppEnv>) => string | null
+) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const caller = callerOf(c);
+    if (caller === null) return next();
+    const key = `${routeName}:${caller}`;
     const db = createDb(c.env.DB);
 
     // One guarded INSERT: the count and the write run as a single D1 statement, so concurrent
@@ -63,4 +60,24 @@ export const ipRateLimit = (options: IpRateLimitOptions) => {
 
     return next();
   });
-};
+
+/**
+ * Per-IP limiter (per /64 for IPv6, see `ipBucket`): for routes that run before any session exists,
+ * and for guessing attacks, where the number of accounts one source uses should not matter. Mount
+ * it before whatever checks the credential, so failed guesses count.
+ *
+ * Cloudflare's edge always sets `cf-connecting-ip`. Without it the request never passed through
+ * Cloudflare (a test calling the Worker directly), and the limit is skipped.
+ */
+export const ipRateLimit = (options: RateLimitOptions) =>
+  rateLimit(options, c => {
+    const ip = c.req.header('cf-connecting-ip');
+    return ip ? ipBucket(ip) : null;
+  });
+
+/**
+ * Per-user limiter: for actions a signed-in account could repeat from many IPs, and where people
+ * sharing one IP should not use up each other's budget. Must run after `requireAuth`.
+ */
+export const userRateLimit = (options: RateLimitOptions) =>
+  rateLimit(options, c => `user:${authedUserId(c)}`);

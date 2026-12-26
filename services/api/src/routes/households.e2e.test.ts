@@ -9,6 +9,7 @@ import {
   getCsrfToken,
   mockExternalApis,
   postJson,
+  uniqueIp,
   type Cookies,
   type MockMovie,
   type MockShow,
@@ -1892,5 +1893,53 @@ describe('billing routes', () => {
       env.STRIPE_PRICE_PREMIUM = original.price;
       env.BILLING_MOCK_ENABLED = original.mock;
     }
+  });
+});
+
+describe('rate limiting on invites', () => {
+  const createHousehold = async (cookies: Cookies): Promise<string> => {
+    const created = await postJson<{ household: { id: string } }>(
+      '/api/households',
+      { name: 'Invite limits' },
+      cookies
+    );
+    expect(created.status).toBe(201);
+    return created.body.household.id;
+  };
+
+  it("caps one owner's invites across households and IPs, without affecting another owner", async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const other = await createLoggedInUser(uniqueEmail());
+    const first = await createHousehold(cookies);
+    const second = await createHousehold(cookies);
+    const othersHousehold = await createHousehold(other.cookies);
+    const invite = (householdId: string, as: Cookies) =>
+      postJson(`/api/households/${householdId}/invites`, {}, as, {
+        ip: uniqueIp(),
+      });
+
+    for (let i = 0; i < 20; i++) {
+      expect((await invite(first, cookies)).status).toBe(201);
+    }
+
+    expect((await invite(first, cookies)).status).toBe(429);
+    expect((await invite(second, cookies)).status).toBe(429);
+    expect((await invite(othersHousehold, other.cookies)).status).toBe(201);
+  });
+
+  it('blocks the 11th invite acceptance from the same IP, whatever the token', async () => {
+    const ip = uniqueIp();
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const accept = (token: string, from: string) =>
+      postJson(`/api/households/invites/${token}/accept`, {}, cookies, {
+        ip: from,
+      });
+
+    for (let i = 0; i < 10; i++) {
+      expect((await accept(`not-a-real-token-${i}`, ip)).status).toBe(410);
+    }
+
+    expect((await accept('not-a-real-token', ip)).status).toBe(429);
+    expect((await accept('not-a-real-token', uniqueIp())).status).toBe(410);
   });
 });

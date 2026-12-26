@@ -122,11 +122,11 @@ export const authTokens = sqliteTable(
   table => [index('idx_auth_tokens_user').on(table.userId)]
 );
 
-/** One row per unauthenticated request against a throttled route (see
- * services/api's `middleware/ip-rate-limit.ts`) -- counted, not read individually. `key` is
- * `<route>:<ip>` so each route's limit is independent (e.g. `register` spam doesn't burn down
- * `forgot-password`'s budget). No cleanup job for old rows -- D1 storage is cheap at this volume; a
- * future cron sweep could prune rows older than a day. */
+/** One row per allowed request against a throttled route (see services/api's
+ * `middleware/ip-rate-limit.ts`) -- counted, not read individually. `key` is `<route>:<ip>` (the /64
+ * for IPv6) or `<route>:user:<user id>`, so each route's limit is independent (e.g. `register` spam
+ * doesn't burn down `forgot-password`'s budget). The index covers `created_at` so a count reads only
+ * the rows inside the window. The nightly retention sweep deletes rows older than a day. */
 export const rateLimitHits = sqliteTable(
   'rate_limit_hits',
   {
@@ -134,7 +134,9 @@ export const rateLimitHits = sqliteTable(
     key: text('key').notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
-  table => [index('idx_rate_limit_hits_key').on(table.key)]
+  table => [
+    index('idx_rate_limit_hits_key_created').on(table.key, table.createdAt),
+  ]
 );
 
 export const households = sqliteTable('households', {

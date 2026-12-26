@@ -23,12 +23,39 @@ rely on, see `docs/db-schema.md`.
 
 ## Rate limiting
 
-`middleware/ip-rate-limit.ts` is D1-backed (counts recent `rate_limit_hits` rows per `routeName:ip`
-key in a rolling window) rather than in-memory, since a Worker isolate doesn't persist state between
-requests. Applied to the unauthenticated routes that don't yet have a session to rate-limit by user:
-`POST /api/auth/register`, `/forgot-password`, and `/resend-verification`, each capped at 5 requests
-per 15 minutes per IP. Keyed on `cf-connecting-ip`, which only real Cloudflare edge traffic sets —
-requests without it (local `wrangler dev`, direct Worker invocation in tests) skip the check.
+`middleware/ip-rate-limit.ts` is D1-backed (counts recent `rate_limit_hits` rows per key in a rolling
+window) rather than in-memory, since a Worker isolate doesn't persist state between requests. Past
+the limit a route answers 429 with `Retry-After`. An allowed request costs one D1 insert, a blocked
+one none.
+
+| Route                                        | Limit | Window | Counted per |
+| -------------------------------------------- | ----- | ------ | ----------- |
+| `POST /api/auth/register`                    | 5     | 15 min | IP          |
+| `POST /api/auth/login`                       | 5     | 15 min | IP          |
+| `POST /api/auth/forgot-password`             | 5     | 15 min | IP          |
+| `POST /api/auth/reset-password`              | 5     | 15 min | IP          |
+| `POST /api/auth/resend-verification`         | 5     | 15 min | IP          |
+| `POST /api/auth/verify-email`                | 10    | 15 min | IP          |
+| `POST /api/auth/verify-email/resend`         | 5     | 15 min | User        |
+| `POST /api/auth/bootstrap-admin`             | 5     | 15 min | IP          |
+| `POST /api/me/email`                         | 5     | 15 min | IP          |
+| `POST /api/me/password`                      | 5     | 15 min | IP          |
+| `POST /api/me/2fa/verify`                    | 5     | 15 min | IP          |
+| `POST /api/me/2fa/disable`                   | 5     | 15 min | IP          |
+| `POST /api/households/:id/invites`           | 20    | 24 h   | User        |
+| `POST /api/households/invites/:token/accept` | 10    | 15 min | IP          |
+| `POST /api/demo/pick`                        | 3     | 24 h   | IP          |
+| `/api/admin/*` (one budget for all of it)    | 300   | 5 min  | IP          |
+| `/api/ops/*` (one budget for all of it)      | 120   | 5 min  | IP          |
+
+- **Per IP** (`ipRateLimit`) uses `cf-connecting-ip`, which Cloudflare's edge always sets; a request
+  without it (a test calling the Worker directly) skips the check. IPv4 counts per address, IPv6 per
+  /64 (`lib/ipBucket.ts`), because one customer can use every address in a /64.
+- **Per user** (`userRateLimit`) runs after `requireAuth`. It is for actions one account could
+  repeat from many IPs.
+- A limiter runs before the check of the password, code, secret or token it protects, so failed
+  attempts count. `/api/admin/*` and `/api/ops/*` count requests that authentication then rejects.
+- `middleware/csrf.ts` runs first: a request it rejects reaches no handler and is not counted.
 
 ## Transport & headers
 
