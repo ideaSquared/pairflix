@@ -51,7 +51,6 @@ const meta: Meta<typeof SearchBar> = {
     placeholder: {
       control: 'text',
       description: 'Placeholder text',
-      defaultValue: 'Search...',
     },
     onChange: {
       action: 'changed',
@@ -65,48 +64,39 @@ const meta: Meta<typeof SearchBar> = {
     showButton: {
       control: 'boolean',
       description: 'Whether to show the search button',
-      defaultValue: true,
     },
     buttonText: {
       control: 'text',
       description: 'Custom text for the search button',
-      defaultValue: 'Search',
     },
     showClear: {
       control: 'boolean',
       description: "Whether to show a clear button when there's input",
-      defaultValue: true,
     },
     size: {
       control: 'select',
       options: ['small', 'medium', 'large'],
       description: 'Size of the search bar',
-      defaultValue: 'medium',
     },
     isFullWidth: {
       control: 'boolean',
       description: 'Whether the search bar takes up the full width',
-      defaultValue: false,
     },
     autoFocus: {
       control: 'boolean',
       description: 'Whether to auto-focus the input',
-      defaultValue: false,
     },
     debounceTime: {
       control: { type: 'number', min: 0, max: 2000, step: 100 },
       description: 'Debounce time in milliseconds for onChange',
-      defaultValue: 300,
     },
     isInvalid: {
       control: 'boolean',
       description: 'Whether the search bar is in an error state',
-      defaultValue: false,
     },
     disabled: {
       control: 'boolean',
       description: 'Whether the search bar is disabled',
-      defaultValue: false,
     },
   },
 };

@@ -294,33 +294,27 @@ const meta: Meta<typeof DataTable> = {
     isLoading: {
       control: 'boolean',
       description: 'Whether the table is in loading state',
-      defaultValue: false,
     },
     loadingMessage: {
       control: 'text',
       description: 'Message to display when table is loading',
-      defaultValue: 'Loading...',
     },
     emptyMessage: {
       control: 'text',
       description: 'Message to display when table has no data',
-      defaultValue: 'No data available',
     },
     stickyHeader: {
       control: 'boolean',
       description:
         'Whether the table header should stick to the top when scrolling',
-      defaultValue: false,
     },
     selectable: {
       control: 'boolean',
       description: 'Whether rows can be selected',
-      defaultValue: false,
     },
     minWidth: {
       control: 'text',
       description: 'Minimum width of the table',
-      defaultValue: '650px',
     },
     maxHeight: {
       control: 'text',

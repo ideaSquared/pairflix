@@ -14,18 +14,19 @@ const preview: Preview = {
     },
   },
   decorators: [GlobalThemeDecorator],
+  initialGlobals: {
+    theme: 'light',
+  },
   globalTypes: {
     theme: {
       name: 'Theme',
       description: 'Global theme for components',
-      defaultValue: 'light',
       toolbar: {
         icon: 'circlehollow',
         items: [
           { value: 'light', icon: 'sun', title: 'Light Theme' },
           { value: 'dark', icon: 'moon', title: 'Dark Theme' },
         ],
-        showName: true,
       },
     },
   },

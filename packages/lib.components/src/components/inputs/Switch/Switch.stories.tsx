@@ -90,12 +90,10 @@ const meta: Meta<typeof Switch> = {
     defaultChecked: {
       control: 'boolean',
       description: 'Default checked state (uncontrolled component)',
-      defaultValue: false,
     },
     disabled: {
       control: 'boolean',
       description: 'Whether the switch is disabled',
-      defaultValue: false,
     },
     label: {
       control: 'text',
@@ -105,7 +103,6 @@ const meta: Meta<typeof Switch> = {
       control: 'select',
       options: ['small', 'medium', 'large'],
       description: 'Size of the switch',
-      defaultValue: 'medium',
     },
     color: {
       control: 'color',

@@ -80,18 +80,15 @@ const meta: Meta<typeof Card> = {
       control: 'select',
       options: ['primary', 'secondary', 'outlined', 'stats'],
       description: 'The visual style of the card',
-      defaultValue: 'primary',
     },
     elevation: {
       control: 'radio',
       options: ['low', 'medium', 'high'],
       description: 'Elevation level (shadow intensity)',
-      defaultValue: 'low',
     },
     isInteractive: {
       control: 'boolean',
       description: 'Whether the card has hover effects and appears clickable',
-      defaultValue: false,
     },
     accentColor: {
       control: 'color',
