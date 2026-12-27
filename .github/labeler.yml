@@ -1,21 +1,34 @@
-client:
+'area: backend':
+  - changed-files:
+    - any-glob-to-any-file: 'services/**'
+
+'area: app.client':
   - changed-files:
     - any-glob-to-any-file: 'apps/client/**'
 
-admin:
+'area: app.admin':
   - changed-files:
     - any-glob-to-any-file: 'apps/admin/**'
 
-api:
+'area: libs':
   - changed-files:
-    - any-glob-to-any-file: 'services/api/**'
+    - any-glob-to-any-file: 'packages/**'
 
-components:
+'area: ci':
   - changed-files:
-    - any-glob-to-any-file: 'packages/lib.components/**'
+    - any-glob-to-any-file: '.github/**'
 
-docs:
+'area: config':
   - changed-files:
     - any-glob-to-any-file:
-      - 'docs/*'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - 'tsconfig*.json'
+
+'area: docs':
+  - changed-files:
+    - any-glob-to-any-file:
+      - 'docs/**'
       - '**/*.md'
