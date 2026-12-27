@@ -79,17 +79,14 @@ const meta: Meta<typeof Loading> = {
     size: {
       control: { type: 'number', min: 16, max: 100, step: 4 },
       description: 'Size of the spinner in pixels',
-      defaultValue: 40,
     },
     message: {
       control: 'text',
       description: 'Loading message to display',
-      defaultValue: 'Loading...',
     },
     fullScreen: {
       control: 'boolean',
       description: 'Whether to show in fullscreen mode',
-      defaultValue: false,
     },
     spinnerProps: {
       control: 'object',

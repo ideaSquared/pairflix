@@ -72,34 +72,28 @@ const meta: Meta<typeof Textarea> = {
     error: {
       control: 'boolean',
       description: 'Whether the textarea is in an error state',
-      defaultValue: false,
     },
     required: {
       control: 'boolean',
       description: 'Whether the textarea is required',
-      defaultValue: false,
     },
     disabled: {
       control: 'boolean',
       description: 'Whether the textarea is disabled',
-      defaultValue: false,
     },
     isFullWidth: {
       control: 'boolean',
       description:
         'Whether the textarea takes up the full width of its container',
-      defaultValue: false,
     },
     size: {
       control: 'select',
       options: ['small', 'medium', 'large'],
       description: 'Size of the textarea',
-      defaultValue: 'medium',
     },
     rows: {
       control: { type: 'number', min: 1, max: 20 },
       description: 'Number of visible text lines',
-      defaultValue: 3,
     },
     maxLength: {
       control: { type: 'number', min: 10, max: 1000 },
@@ -108,12 +102,10 @@ const meta: Meta<typeof Textarea> = {
     showCharacterCount: {
       control: 'boolean',
       description: 'Whether to show character count',
-      defaultValue: false,
     },
     autoGrow: {
       control: 'boolean',
       description: 'Whether the textarea should automatically grow in height',
-      defaultValue: false,
     },
     value: {
       control: 'text',

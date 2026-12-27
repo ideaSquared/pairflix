@@ -61,28 +61,23 @@ const meta: Meta<typeof Badge> = {
         'custom',
       ],
       description: 'The visual style of the badge',
-      defaultValue: 'default',
     },
     size: {
       control: 'radio',
       options: ['small', 'medium', 'large'],
       description: 'The size of the badge',
-      defaultValue: 'medium',
     },
     outlined: {
       control: 'boolean',
       description: 'Whether the badge has an outlined style',
-      defaultValue: false,
     },
     pill: {
       control: 'boolean',
       description: 'Whether the badge has fully rounded corners',
-      defaultValue: false,
     },
     dot: {
       control: 'boolean',
       description: 'Whether to display the badge as a dot without content',
-      defaultValue: false,
     },
     count: {
       control: 'number',
@@ -91,7 +86,6 @@ const meta: Meta<typeof Badge> = {
     maxCount: {
       control: 'number',
       description: 'Maximum count to display before showing a + suffix',
-      defaultValue: 99,
     },
     backgroundColor: {
       control: 'color',
@@ -106,7 +100,6 @@ const meta: Meta<typeof Badge> = {
     animate: {
       control: 'boolean',
       description: 'Whether to animate the badge when it appears',
-      defaultValue: false,
     },
     children: {
       control: 'text',

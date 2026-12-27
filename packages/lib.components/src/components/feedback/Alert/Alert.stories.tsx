@@ -67,13 +67,11 @@ const meta: Meta<typeof Alert> = {
       control: 'select',
       options: ['info', 'success', 'warning', 'error'],
       description: 'The visual style of the alert',
-      defaultValue: 'info',
     },
     size: {
       control: 'radio',
       options: ['small', 'medium', 'large'],
       description: 'The size of the alert',
-      defaultValue: 'medium',
     },
     message: {
       control: 'text',
@@ -90,22 +88,18 @@ const meta: Meta<typeof Alert> = {
     dismissible: {
       control: 'boolean',
       description: 'Whether the alert can be dismissed',
-      defaultValue: false,
     },
     visible: {
       control: 'boolean',
       description: 'Whether alert is visible',
-      defaultValue: true,
     },
     animate: {
       control: 'boolean',
       description: 'Whether to show alert with animation',
-      defaultValue: true,
     },
     icon: {
       control: 'boolean',
       description: 'Whether to show icon (demo purposes only)',
-      defaultValue: true,
     },
     children: {
       control: 'text',
