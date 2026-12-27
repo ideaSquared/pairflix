@@ -1,6 +1,6 @@
 name: 'Pull Request Labeler'
 on:
-  - pull_request_target
+  - pull_request
 
 permissions:
   contents: read
@@ -11,6 +11,8 @@ concurrency:
 
 jobs:
   labeler:
+    # Fork PRs get a read-only token on `pull_request`, so the labeler could only fail there.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: write
