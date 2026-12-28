@@ -89,11 +89,12 @@ limit it is always the full window, so a retry may work sooner. A 429 with the e
 - A username has 3 to 30 letters, numbers, underscores or hyphens.
 - When an account has two-factor authentication, `POST /login` without `totpCode` returns 401 `TOTP code required`. Ask for the
   code and send the request again. A backup code works too, once.
-- `POST /login` with a wrong password always returns 401 `Invalid email or password`, whatever the state of the account.
+- `POST /login` with a wrong password always returns the same 401, whatever the state of the account. Its message starts
+  `Invalid email or password` and says to wait 15 minutes after 5 failed attempts.
 - With the right password, it returns 403 for an account that is suspended, banned, pending or unverified, or that must reset its
   password.
-- Five failed attempts in a row, counting wrong two-factor codes, lock an account for 15 minutes. With the right password, a locked
-  account gets 429 `Too many failed attempts` with `Retry-After`; a wrong password still gets 401.
+- Five failed attempts in a row, counting wrong two-factor codes, lock an account for 15 minutes. While it is
+  locked, every password gets that same 401.
 
 ## Your own account (`/api/me`)
 

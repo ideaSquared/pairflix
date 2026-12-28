@@ -414,7 +414,7 @@ describe('POST /api/auth/login', () => {
     expect(wrongPasswordForRealUser.body).toEqual(unknownEmail.body);
   });
 
-  it('locks the account after 5 failed attempts; only the correct password reveals it via 429', async () => {
+  it('locks the account after 5 failed attempts and answers every password the same way while locked', async () => {
     const email = uniqueEmail();
     await registerAndVerify(email, 'Str0ngPass123');
 
@@ -423,17 +423,17 @@ describe('POST /api/auth/login', () => {
       expect(attempt.status).toBe(401);
     }
 
-    // A wrong password while locked still reads as a plain bad-credentials response -- it must
-    // not reveal that the account is locked out (see routes/auth.ts's `/login` ordering).
     const wrongPasswordWhileLocked = await loginUser(email, 'WrongPass123');
-    expect(wrongPasswordWhileLocked.status).toBe(401);
-
-    // Only the *correct* password, while locked, reveals the lockout via 429 + Retry-After.
     const correctPasswordWhileLocked = await loginUser(email, 'Str0ngPass123');
-    expect(correctPasswordWhileLocked.status).toBe(429);
+    const unknownEmail = await loginUser(uniqueEmail(), 'WrongPass123');
+    expect(correctPasswordWhileLocked.status).toBe(401);
+    expect(correctPasswordWhileLocked.body).toEqual(
+      wrongPasswordWhileLocked.body
+    );
+    expect(correctPasswordWhileLocked.body).toEqual(unknownEmail.body);
     expect(
       correctPasswordWhileLocked.response.headers.get('Retry-After')
-    ).toBeTruthy();
+    ).toBeNull();
   });
 
   it('locks the account when failed attempts arrive concurrently', async () => {
@@ -453,7 +453,7 @@ describe('POST /api/auth/login', () => {
     expect(row?.locked_until ?? 0).toBeGreaterThan(Date.now());
 
     const correctPassword = await loginUser(email, 'Str0ngPass123');
-    expect(correctPassword.status).toBe(429);
+    expect(correctPassword.status).toBe(401);
   });
 
   it('does not count "TOTP code required" toward the failed-attempt lockout', async () => {
