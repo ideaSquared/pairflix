@@ -16,6 +16,8 @@ updates:
     groups:
       npm-minor-patch:
         update-types: ['minor', 'patch']
+  # shipper's reusable workflows are updated here too. The bump of the `uses:` lines is the whole change:
+  # shipper runs the scripts of the commit in `uses:`.
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
