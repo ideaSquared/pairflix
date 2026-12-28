@@ -45,7 +45,7 @@ Request bodies are JSON with `Content-Type: application/json`; anything else get
 | 409    | Conflict, such as `email_taken` or `username_taken`                                               |
 | 410    | `invite_invalid_or_expired`                                                                       |
 | 415    | The body is not JSON                                                                              |
-| 429    | Too many requests, or a locked account. See [Rate limits](#rate-limits) for `Retry-After`         |
+| 429    | Too many requests. See [Rate limits](#rate-limits) for `Retry-After`                              |
 | 501    | A feature that is not configured in this environment                                              |
 | 502    | An outside service, such as TMDb, failed                                                          |
 
@@ -65,7 +65,7 @@ Lists marked "paged" take `page` (from 1) and `limit` (default 20, at most 100) 
 Routes marked "limited" allow 5 requests per IP address in 15 minutes, counted per route, unless the table says otherwise. The
 demo pick allows 3 in 24 hours. All of `/api/admin` shares 300 requests per IP address in 5 minutes, and all of `/api/ops` shares 120. An IPv6 address counts with the rest of its /64.
 
-A 429 from these limits, or from logging in to a locked account, has a `Retry-After` header: the seconds to wait. For a rate
+A 429 from these limits has a `Retry-After` header: the seconds to wait. For a rate
 limit it is always the full window, so a retry may work sooner. A 429 with the error `TMDb rate limit exceeded` has no
 `Retry-After`. It means that TMDb is limiting the API, and can come from both pick routes and the taste-onboarding deck.
 
