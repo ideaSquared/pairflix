@@ -148,6 +148,8 @@ authRoutes.post(
   }
 );
 
+const LOGIN_FAILED_MESSAGE = `Invalid email or password. After ${FAILED_ATTEMPT_LIMIT} failed attempts, wait ${LOCKOUT_MS / 60_000} minutes before trying again.`;
+
 const loginRateLimit = ipRateLimit({
   routeName: 'login',
   limit: IP_RATE_LIMIT,
@@ -206,13 +208,15 @@ authRoutes.post(
           () => false
         );
 
-    if (!user || !passwordValid) {
+    // A locked account gets this answer for every password, the same one an unknown email gets. The
+    // message mentions the wait for everyone, so a locked-out owner knows to wait.
+    if (!user || !passwordValid || isLocked) {
       // Skip bookkeeping for an already-locked account: incrementing `failedLoginAttempts` here
       // would read as `locked = attempts >= FAILED_ATTEMPT_LIMIT` on a freshly-reset counter and
-      // clear `lockedUntil` early. A wrong password never reveals suspension/ban/lockout/pending
-      // status either -- those only fire below, once the password is confirmed correct.
+      // clear `lockedUntil` early. A wrong password never reveals suspension/ban/pending status
+      // either -- those only fire below, once the password is confirmed correct.
       if (user && !isLocked) await recordFailure(user);
-      return c.json({ error: 'Invalid email or password' }, 401);
+      return c.json({ error: LOGIN_FAILED_MESSAGE }, 401);
     }
 
     if (user.status === 'suspended') {
@@ -225,20 +229,6 @@ authRoutes.post(
       return c.json(
         { error: 'Account banned', details: ['Contact support for help'] },
         403
-      );
-    }
-
-    if (isLocked) {
-      const retryAfterSeconds = Math.ceil(
-        (user.lockedUntil!.getTime() - Date.now()) / 1000
-      );
-      c.header('Retry-After', String(retryAfterSeconds));
-      return c.json(
-        {
-          error: 'Too many failed attempts',
-          details: [`Try again in ${Math.ceil(retryAfterSeconds / 60)}m`],
-        },
-        429
       );
     }
 
