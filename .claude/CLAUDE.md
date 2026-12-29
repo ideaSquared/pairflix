@@ -69,7 +69,7 @@ pairflix/
 ├── services/api/       # Hono Worker — wrangler.jsonc (routes / middleware / lib)
 ├── packages/db/        # Drizzle schema + client + SQL migrations
 ├── packages/lib.components/   # shared UI primitives
-├── packages/lib.*/     # shared types / api client / utils / validation
+├── packages/lib.validation/   # shared request/response schemas
 └── docs/               # ADRs, architecture, schema, decision log, roadmap
 ```
 
@@ -245,7 +245,7 @@ Promote a component to `packages/lib.components` only when a second consumer nee
 - Auth is **cookie-based** — the browser sends the `session` cookie automatically. There is **no token
   to store or attach**; never touch `localStorage` for auth. The API client fetches the CSRF token and
   echoes it on writes.
-- All calls go through the service clients in `apps/*/src/services/` (or `packages/lib.api`).
+- All calls go through the service clients in `apps/*/src/services/`.
 
 ---
 
