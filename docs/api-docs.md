@@ -95,6 +95,8 @@ limit it is always the full window, so a retry may work sooner. A 429 with the e
   password.
 - Five failed attempts in a row, counting wrong two-factor codes, lock an account for 15 minutes. While it is
   locked, every password gets that same 401.
+- `POST /reset-password` ends a lock, except on an account with two-factor authentication: that one stays locked until the 15
+  minutes are over.
 
 ## Your own account (`/api/me`)
 

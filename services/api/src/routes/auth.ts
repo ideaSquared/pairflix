@@ -684,9 +684,10 @@ authRoutes.post(
             typeof users.$inferSelect.status
           >`case when ${users.passwordResetRequired} = 1 and ${users.status} = 'pending' then 'active' else ${users.status} end`,
           passwordResetRequired: false,
-          // The link may be how a locked-out user recovers; a 2FA account still has to log in after it.
-          failedLoginAttempts: 0,
-          lockedUntil: null,
+          // The link may be how a locked-out user recovers. A 2FA account keeps its count and its lock,
+          // because the link covers the password and not the code.
+          failedLoginAttempts: sql<number>`case when ${users.totpEnabled} = 1 then ${users.failedLoginAttempts} else 0 end`,
+          lockedUntil: sql<Date | null>`case when ${users.totpEnabled} = 1 then ${users.lockedUntil} else null end`,
           // Receiving and clicking this link proves control of the address already on file --
           // same standard as clicking a dedicated verify-email link.
           emailVerified: true,

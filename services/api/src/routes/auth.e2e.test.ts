@@ -106,6 +106,25 @@ const captureVerifyLinkToken = async (
   }
 };
 
+const setLockout = async (
+  email: string,
+  attempts: number,
+  lockedUntil: number | null
+) => {
+  await env.DB.prepare(
+    'UPDATE users SET failed_login_attempts = ?1, locked_until = ?2 WHERE email = ?3'
+  )
+    .bind(attempts, lockedUntil, email)
+    .run();
+};
+
+const getLockout = async (email: string) =>
+  env.DB.prepare(
+    'SELECT failed_login_attempts AS attempts, locked_until AS lockedUntil FROM users WHERE email = ?1'
+  )
+    .bind(email)
+    .first<{ attempts: number; lockedUntil: number | null }>();
+
 describe('POST /api/auth/register', () => {
   it('creates an unverified account, no session', async () => {
     const email = uniqueEmail();
@@ -781,13 +800,12 @@ describe('POST /api/auth/reset-password', () => {
     expect(withCode.status).toBe(200);
   });
 
-  it('clears a lockout so a 2FA account can reach the code step after a reset', async () => {
+  it('keeps the lockout of an account with 2FA through a reset, until it expires', async () => {
     const email = uniqueEmail();
     const { cookies } = await createLoggedInUser(email);
-    await enrollTotp(cookies);
-    await env.DB.prepare('UPDATE users SET locked_until = ?1 WHERE email = ?2')
-      .bind(Date.now() + 15 * 60_000, email)
-      .run();
+    const { secret } = await enrollTotp(cookies);
+    const lockedUntil = Date.now() + 15 * 60_000;
+    await setLockout(email, 5, lockedUntil);
 
     const token = await forgotPasswordAndCaptureToken(email);
     const reset = await postJson('/api/auth/reset-password', {
@@ -795,10 +813,53 @@ describe('POST /api/auth/reset-password', () => {
       password: 'NewStr0ngPass456',
     });
     expect(reset.status).toBe(200);
+    expect(await getLockout(email)).toEqual({ attempts: 5, lockedUntil });
 
-    const login = await loginUser(email, 'NewStr0ngPass456');
-    expect(login.status).toBe(401);
-    expect(JSON.stringify(login.body)).toContain('TOTP code required');
+    const whileLocked = await loginUser(
+      email,
+      'NewStr0ngPass456',
+      await currentTotpCode(secret)
+    );
+    expect(whileLocked.status).toBe(401);
+    expect(whileLocked.cookies.session).toBeUndefined();
+
+    await setLockout(email, 5, Date.now() - 1000);
+    const afterwards = await loginUser(
+      email,
+      'NewStr0ngPass456',
+      await currentTotpCode(secret)
+    );
+    expect(afterwards.status).toBe(200);
+  });
+
+  it('keeps the failed-login count of an account with 2FA through a reset', async () => {
+    const email = uniqueEmail();
+    const { cookies } = await createLoggedInUser(email);
+    await enrollTotp(cookies);
+    await setLockout(email, 4, null);
+
+    const token = await forgotPasswordAndCaptureToken(email);
+    const reset = await postJson('/api/auth/reset-password', {
+      token,
+      password: 'NewStr0ngPass456',
+    });
+    expect(reset.status).toBe(200);
+    expect(await getLockout(email)).toEqual({ attempts: 4, lockedUntil: null });
+  });
+
+  it('clears the lockout of an account without 2FA on a reset', async () => {
+    const email = uniqueEmail();
+    await registerAndVerify(email, 'Str0ngPass123');
+    await setLockout(email, 5, Date.now() + 15 * 60_000);
+
+    const token = await forgotPasswordAndCaptureToken(email);
+    const reset = await postJson('/api/auth/reset-password', {
+      token,
+      password: 'NewStr0ngPass456',
+    });
+    expect(reset.status).toBe(200);
+    expect(await getLockout(email)).toEqual({ attempts: 0, lockedUntil: null });
+    expect((await loginUser(email, 'NewStr0ngPass456')).status).toBe(200);
   });
 
   it('updates the password, revokes every session, and logs in with the new password', async () => {
