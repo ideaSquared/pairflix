@@ -4,9 +4,12 @@ import { fetchWithAuth } from './utils';
 // caller has TOTP enrolled -- these wrap the enrollment flow admins have to complete once, from
 // account settings, before any admin route is reachable.
 export const twoFactor = {
-  enroll: async (): Promise<{ secret: string; otpauthUrl: string }> => {
+  enroll: async (
+    currentPassword: string
+  ): Promise<{ secret: string; otpauthUrl: string }> => {
     const response = await fetchWithAuth('/api/me/2fa/enroll', {
       method: 'POST',
+      body: JSON.stringify({ currentPassword }),
     });
     return response.data;
   },

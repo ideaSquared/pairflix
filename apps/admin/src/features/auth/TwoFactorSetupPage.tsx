@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@pairflix/components';
 import { useQueryClient } from '@tanstack/react-query';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { twoFactor } from '../../services/api';
 import type { AdminUser } from '../../services/api/auth';
@@ -23,6 +23,8 @@ import * as styles from './TwoFactorSetupPage.css';
 const TwoFactorSetupPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [isStarting, setIsStarting] = useState(false);
   const [secret, setSecret] = useState('');
   const [otpauthUrl, setOtpauthUrl] = useState('');
   const [code, setCode] = useState('');
@@ -30,27 +32,24 @@ const TwoFactorSetupPage: React.FC = () => {
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
-  // enroll() overwrites any secret from a previous call, so it must run at most once per mount --
-  // otherwise StrictMode's double-invoke (or a stray re-mount) silently invalidates the secret an
-  // authenticator app already scanned, and the code the admin enters stops matching.
-  const hasEnrolled = useRef(false);
+  const handleEnroll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setIsStarting(true);
 
-  useEffect(() => {
-    if (hasEnrolled.current) return;
-    hasEnrolled.current = true;
-
-    twoFactor
-      .enroll()
-      .then(result => {
-        setSecret(result.secret);
-        setOtpauthUrl(result.otpauthUrl);
-      })
-      .catch(err => {
-        setError(
-          err instanceof Error ? err.message : 'Failed to start 2FA setup'
-        );
-      });
-  }, []);
+    try {
+      const result = await twoFactor.enroll(currentPassword);
+      setSecret(result.secret);
+      setOtpauthUrl(result.otpauthUrl);
+      setCurrentPassword('');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to start 2FA setup'
+      );
+    } finally {
+      setIsStarting(false);
+    }
+  };
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,6 +108,53 @@ const TwoFactorSetupPage: React.FC = () => {
     );
   }
 
+  if (!otpauthUrl) {
+    return (
+      <Container className={styles.setupContainer} maxWidth="sm">
+        <Card className={styles.setupCard}>
+          <CardContent>
+            <form className={styles.setupForm} onSubmit={handleEnroll}>
+              <H2 gutterBottom>Set up two-factor authentication</H2>
+              <Typography variant="body2" gutterBottom>
+                Admin accounts require 2FA. Enter your current password to
+                start.
+              </Typography>
+
+              {error && (
+                <ErrorText role="alert" gutterBottom>
+                  {error}
+                </ErrorText>
+              )}
+
+              <InputGroup isFullWidth>
+                <Input
+                  type="password"
+                  aria-label="Current password"
+                  placeholder="Current password"
+                  value={currentPassword}
+                  onChange={e => setCurrentPassword(e.target.value)}
+                  required
+                  isFullWidth
+                  disabled={isStarting}
+                  autoComplete="current-password"
+                />
+              </InputGroup>
+
+              <Button
+                type="submit"
+                variant="primary"
+                isFullWidth
+                disabled={isStarting || !currentPassword}
+              >
+                {isStarting ? 'Checking...' : 'Continue'}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </Container>
+    );
+  }
+
   return (
     <Container className={styles.setupContainer} maxWidth="sm">
       <Card className={styles.setupCard}>
@@ -116,21 +162,16 @@ const TwoFactorSetupPage: React.FC = () => {
           <form className={styles.setupForm} onSubmit={handleVerify}>
             <H2 gutterBottom>Set up two-factor authentication</H2>
             <Typography variant="body2" gutterBottom>
-              Admin accounts require 2FA. Scan the link below in an
-              authenticator app (or enter the secret manually), then confirm
-              with a code.
+              Scan the link below in an authenticator app (or enter the secret
+              manually), then confirm with a code.
             </Typography>
 
             {error && <ErrorText gutterBottom>{error}</ErrorText>}
 
-            {otpauthUrl && (
-              <>
-                <Typography variant="caption">Setup link</Typography>
-                <div className={styles.secretBlock}>{otpauthUrl}</div>
-                <Typography variant="caption">Manual entry secret</Typography>
-                <div className={styles.secretBlock}>{secret}</div>
-              </>
-            )}
+            <Typography variant="caption">Setup link</Typography>
+            <div className={styles.secretBlock}>{otpauthUrl}</div>
+            <Typography variant="caption">Manual entry secret</Typography>
+            <div className={styles.secretBlock}>{secret}</div>
 
             <InputGroup isFullWidth>
               <Input
@@ -140,7 +181,7 @@ const TwoFactorSetupPage: React.FC = () => {
                 onChange={e => setCode(e.target.value)}
                 required
                 isFullWidth
-                disabled={isVerifying || !otpauthUrl}
+                disabled={isVerifying}
                 autoComplete="one-time-code"
               />
             </InputGroup>
@@ -149,7 +190,7 @@ const TwoFactorSetupPage: React.FC = () => {
               type="submit"
               variant="primary"
               isFullWidth
-              disabled={isVerifying || !otpauthUrl || !code.trim()}
+              disabled={isVerifying || !code.trim()}
             >
               {isVerifying ? 'Verifying...' : 'Verify and enable 2FA'}
             </Button>

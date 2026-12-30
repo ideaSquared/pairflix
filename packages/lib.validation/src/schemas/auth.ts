@@ -63,6 +63,11 @@ const TotpCodeSchema = z
 export const TotpVerifyRequestSchema = z.object({ code: TotpCodeSchema });
 export type TotpVerifyRequest = z.infer<typeof TotpVerifyRequestSchema>;
 
+export const TotpEnrollRequestSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your password'),
+});
+export type TotpEnrollRequest = z.infer<typeof TotpEnrollRequestSchema>;
+
 export const TotpDisableRequestSchema = z.object({
   currentPassword: z.string().min(1, 'Enter your password'),
   code: z.string().trim().min(6, 'Enter a code or backup code'),

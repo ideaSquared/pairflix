@@ -2,6 +2,7 @@ import { authTokens, createDb, users } from '@pairflix/db';
 import {
   TasteOnboardingRequestSchema,
   TotpDisableRequestSchema,
+  TotpEnrollRequestSchema,
   TotpVerifyRequestSchema,
   UpdateEmailRequestSchema,
   UpdatePasswordRequestSchema,
@@ -53,30 +54,54 @@ export const meRoutes = new Hono<AppEnv>();
 
 meRoutes.use('*', requireAuth);
 
-meRoutes.post('/2fa/enroll', async c => {
-  const userId = authedUserId(c);
-  const sessionSecret = c.env.SESSION_SECRET;
-  if (!sessionSecret) {
-    return c.json({ error: 'Two-factor authentication is not available' }, 501);
-  }
-
-  const db = createDb(c.env.DB);
-  const user = await db.select().from(users).where(eq(users.id, userId)).get();
-  if (!user) return c.json({ error: 'Not found' }, 404);
-  if (user.totpEnabled) return c.json({ error: '2FA is already enabled' }, 409);
-
-  const secret = generateTotpSecret();
-  const encrypted = await encryptSecret(secret, sessionSecret);
-  await db
-    .update(users)
-    .set({ totpSecret: encrypted })
-    .where(eq(users.id, userId));
-  // The plaintext secret is only ever returned here, for the user's authenticator app -- the
-  // stored copy is encrypted (see decryptSecret at the read sites).
-  return c.json({
-    data: { secret, otpauthUrl: buildOtpAuthUrl(secret, user.email) },
-  });
+const totpEnrollRateLimit = ipRateLimit({
+  routeName: '2fa-enroll',
+  limit: IP_RATE_LIMIT,
+  windowMinutes: IP_RATE_WINDOW_MINUTES,
 });
+
+meRoutes.post(
+  '/2fa/enroll',
+  totpEnrollRateLimit,
+  validate('json', TotpEnrollRequestSchema),
+  async c => {
+    const userId = authedUserId(c);
+    const sessionSecret = c.env.SESSION_SECRET;
+    if (!sessionSecret) {
+      return c.json(
+        { error: 'Two-factor authentication is not available' },
+        501
+      );
+    }
+
+    const input = c.req.valid('json');
+
+    const db = createDb(c.env.DB);
+    const user = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!user) return c.json({ error: 'Not found' }, 404);
+    if (user.totpEnabled)
+      return c.json({ error: '2FA is already enabled' }, 409);
+    if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
+      return c.json({ error: 'Current password is incorrect' }, 401);
+    }
+
+    const secret = generateTotpSecret();
+    const encrypted = await encryptSecret(secret, sessionSecret);
+    await db
+      .update(users)
+      .set({ totpSecret: encrypted })
+      .where(eq(users.id, userId));
+    // The plaintext secret is only ever returned here, for the user's authenticator app -- the
+    // stored copy is encrypted (see decryptSecret at the read sites).
+    return c.json({
+      data: { secret, otpauthUrl: buildOtpAuthUrl(secret, user.email) },
+    });
+  }
+);
 
 const totpVerifyRateLimit = ipRateLimit({
   routeName: '2fa-verify',

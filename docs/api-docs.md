@@ -104,7 +104,7 @@ Every route needs a session.
 
 | Endpoint                     | Body                                   | Returns                                                                     | Notes                                                                                      |
 | ---------------------------- | -------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `POST /2fa/enroll`           |                                        | `{ data: { secret, otpauthUrl } }`                                          | Starts set-up. 409 if two-factor authentication is on                                      |
+| `POST /2fa/enroll`           | `currentPassword`                      | `{ data: { secret, otpauthUrl } }`                                          | Limited. Starts set-up. 409 if two-factor authentication is on                             |
 | `POST /2fa/verify`           | `code` (6 digits)                      | `{ data: { backupCodes } }`                                                 | Limited. Turns it on. The backup codes are shown only here                                 |
 | `POST /2fa/disable`          | `currentPassword`, `code`              | 204                                                                         | Limited. `code` can be a backup code. Logs out other devices                               |
 | `PATCH /username`            | `username`                             | `{ data: { id, username } }`                                                |                                                                                            |

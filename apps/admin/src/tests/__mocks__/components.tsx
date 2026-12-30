@@ -101,6 +101,20 @@ export const ErrorText = React.forwardRef<
 ));
 ErrorText.displayName = 'ErrorText';
 
+export const SuccessText = React.forwardRef<
+  HTMLSpanElement,
+  React.ComponentPropsWithRef<'span'>
+>((props, ref) => (
+  <span {...props} ref={ref} data-testid="mock-success-text" />
+));
+SuccessText.displayName = 'SuccessText';
+
+export const Typography = React.forwardRef<
+  HTMLSpanElement,
+  React.ComponentPropsWithRef<'span'>
+>((props, ref) => <span {...props} ref={ref} data-testid="mock-typography" />);
+Typography.displayName = 'Typography';
+
 export const InputGroup = React.forwardRef<
   HTMLDivElement,
   React.ComponentPropsWithRef<'div'>
@@ -218,6 +232,8 @@ const components = {
   Heading,
   H2,
   ErrorText,
+  SuccessText,
+  Typography,
   InputGroup,
   CardContent,
   Form,
