@@ -222,11 +222,12 @@ export const suspendDirectly = async (userId: string): Promise<void> => {
  * with the same `currentTotpCode` the real login/verify flow checks against. Returns the enrolled
  * secret too, for tests that log in again afterward and need a fresh code. */
 export const enrollTotp = async (
-  cookies: Cookies
+  cookies: Cookies,
+  currentPassword = 'Str0ngPass123'
 ): Promise<{ secret: string; backupCodes: string[]; cookies: Cookies }> => {
   const enroll = await postJson<{
     data: { secret: string; otpauthUrl: string };
-  }>('/api/me/2fa/enroll', {}, cookies);
+  }>('/api/me/2fa/enroll', { currentPassword }, cookies);
   if (enroll.status !== 200) {
     throw new Error(
       `enrollTotp (enroll) failed: ${enroll.status} ${JSON.stringify(enroll.body)}`
@@ -280,7 +281,7 @@ export const createLoggedInAdmin = async (
       `createLoggedInAdmin first login failed: ${firstLogin.status} ${JSON.stringify(firstLogin.body)}`
     );
   }
-  const { secret } = await enrollTotp(firstLogin.cookies);
+  const { secret } = await enrollTotp(firstLogin.cookies, password);
   const code = await currentTotpCode(secret);
   const secondLogin = await loginUser(email, password, code);
   if (secondLogin.status !== 200) {

@@ -150,6 +150,24 @@ describe('2FA enroll / verify / login / disable', () => {
     expect(withCode.status).toBe(200);
   });
 
+  it.each([
+    ['no password', {}, 400],
+    ['a wrong password', { currentPassword: 'WrongPassword1' }, 401],
+  ])('does not start enrolling with %s', async (_name, body, status) => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+
+    const enroll = await postJson('/api/me/2fa/enroll', body, cookies);
+    expect(enroll.status).toBe(status);
+
+    const verify = await postJson(
+      '/api/me/2fa/verify',
+      { code: '000000' },
+      cookies
+    );
+    expect(verify.status).toBe(400);
+    expect(verify.body).toEqual({ error: 'Start 2FA enrollment first' });
+  });
+
   it('rejects a wrong 2FA code', async () => {
     const email = uniqueEmail();
     const { cookies } = await createLoggedInUser(email);
@@ -232,10 +250,37 @@ describe('2FA disable atomicity', () => {
 });
 
 describe('IP rate limiting on 2FA verify/disable', () => {
+  it('rate-limits /me/2fa/enroll by IP', async () => {
+    const ip = uniqueIp();
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+
+    for (let i = 0; i < 5; i++) {
+      const attempt = await postJson(
+        '/api/me/2fa/enroll',
+        { currentPassword: 'WrongPassword1' },
+        cookies,
+        { ip }
+      );
+      expect(attempt.status).toBe(401);
+    }
+
+    const sixth = await postJson(
+      '/api/me/2fa/enroll',
+      { currentPassword: PASSWORD },
+      cookies,
+      { ip }
+    );
+    expect(sixth.status).toBe(429);
+  });
+
   it('rate-limits /me/2fa/verify by IP', async () => {
     const ip = uniqueIp();
     const { cookies } = await createLoggedInUser(uniqueEmail());
-    await postJson('/api/me/2fa/enroll', {}, cookies);
+    await postJson(
+      '/api/me/2fa/enroll',
+      { currentPassword: PASSWORD },
+      cookies
+    );
 
     for (let i = 0; i < 5; i++) {
       const attempt = await postJson(

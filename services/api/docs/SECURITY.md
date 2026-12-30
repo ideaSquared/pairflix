@@ -40,6 +40,7 @@ one none.
 | `POST /api/auth/bootstrap-admin`             | 5     | 15 min | IP          |
 | `POST /api/me/email`                         | 5     | 15 min | IP          |
 | `POST /api/me/password`                      | 5     | 15 min | IP          |
+| `POST /api/me/2fa/enroll`                    | 5     | 15 min | IP          |
 | `POST /api/me/2fa/verify`                    | 5     | 15 min | IP          |
 | `POST /api/me/2fa/disable`                   | 5     | 15 min | IP          |
 | `POST /api/households/:id/invites`           | 20    | 24 h   | User        |
