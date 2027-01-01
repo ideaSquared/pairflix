@@ -41,6 +41,23 @@ describe('sendVerificationEmail', () => {
     );
   });
 
+  it('gives up on a hung Resend request', async () => {
+    const timeoutSpy = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(AbortSignal.abort(new Error('timed out')));
+    globalThis.fetch = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        init?.signal?.throwIfAborted();
+        return new Response('{}', { status: 200 });
+      }
+    );
+
+    await expect(
+      sendVerificationEmail(configuredEnv, 'user@example.com', 'tok123')
+    ).rejects.toThrow('timed out');
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+  });
+
   it('logs and returns without sending when unconfigured outside production', async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;

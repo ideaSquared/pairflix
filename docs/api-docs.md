@@ -85,6 +85,8 @@ limit it is always the full window, so a retry may work sooner. A 429 with the e
 | `POST /reset-password`      | `token`, `password`              | `{ data: { id, email, twoFactorRequired } }`                                                          | Limited. Logs in, unless `twoFactorRequired` is true: then use `POST /login`          |
 | `POST /bootstrap-admin`     |                                  | `{ data: { id, email, role } }`                                                                       | Limited. Needs a session and an `x-bootstrap-secret` header. 409 once an admin exists |
 
+- `POST /register`, `POST /resend-verification` and `POST /forgot-password` send their email after the response, so a mail
+  failure is logged and never changes the response.
 - A password has 8 to 128 characters, with a lower-case letter, an upper-case letter and a number.
 - A username has 3 to 30 letters, numbers, underscores or hyphens.
 - When an account has two-factor authentication, `POST /login` without `totpCode` returns 401 `TOTP code required`. Ask for the

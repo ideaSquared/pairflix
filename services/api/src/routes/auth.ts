@@ -1,4 +1,10 @@
-import { authTokens, createDb, sessions, users } from '@pairflix/db';
+import {
+  authTokens,
+  createDb,
+  sessions,
+  users,
+  type Database,
+} from '@pairflix/db';
 import {
   ForgotPasswordRequestSchema,
   LoginRequestSchema,
@@ -7,8 +13,19 @@ import {
   ResetPasswordRequestSchema,
   VerifyEmailRequestSchema,
 } from '@pairflix/lib.validation';
-import { and, eq, exists, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
-import { Hono } from 'hono';
+import {
+  and,
+  DrizzleQueryError,
+  eq,
+  exists,
+  gt,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { auditInfo } from '../lib/audit';
 import { invalidateRecoveryTokens } from '../lib/authTokens';
@@ -18,6 +35,7 @@ import {
   timingSafeEqual,
   verifyPassword,
 } from '../lib/crypto';
+import { isUniqueConstraintViolation } from '../lib/dbErrors';
 import { sendPasswordResetEmail, sendVerificationEmail } from '../lib/email';
 import { newId, randomToken } from '../lib/id';
 import {
@@ -32,7 +50,7 @@ import { authedUserId, requireAuth } from '../middleware/auth';
 import { requireCsrfToken } from '../middleware/csrf';
 import { ipRateLimit, userRateLimit } from '../middleware/ip-rate-limit';
 import { validate } from '../middleware/validate';
-import type { AppEnv } from '../types';
+import type { AppEnv, Bindings } from '../types';
 import { log } from '../lib/log';
 
 export const authRoutes = new Hono<AppEnv>();
@@ -52,6 +70,22 @@ const IP_RATE_WINDOW_MINUTES = 15;
  * through response timing. */
 const DUMMY_PASSWORD_HASH =
   'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+
+/** Finishes account-email work after the response, so neither its outcome nor its duration can reach
+ * the caller: on a public route either one would tell a registered address from an unknown one. */
+const finishAfterResponse = (
+  c: Context<AppEnv>,
+  userId: string,
+  work: Promise<void>
+): void => {
+  c.executionCtx.waitUntil(
+    work.catch(error => {
+      // DrizzleQueryError's message lists the bound values; its cause describes the failure only.
+      const loggable = error instanceof DrizzleQueryError ? error.cause : error;
+      log.error('account email failed', { userId }, loggable);
+    })
+  );
+};
 
 authRoutes.get('/csrf-token', c => {
   const token = randomToken();
@@ -95,38 +129,42 @@ authRoutes.post(
 
     const userId = newId('user');
     const now = new Date();
-    // The two checks above narrow the common case but aren't atomic with this insert -- a
-    // concurrent registration for the same email/username can still slip through between them.
-    // onConflictDoNothing (same convention as lib/household.ts's acceptInvite) makes the insert
-    // itself the source of truth: if it silently no-ops, a genuine race just happened.
-    const inserted = await db
-      .insert(users)
-      .values({
-        id: userId,
-        username: input.username,
-        email: input.email,
-        passwordHash: await hashPassword(input.password),
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoNothing()
-      .returning({ id: users.id });
-    if (inserted.length === 0) {
+    const verifyToken = randomToken();
+    const verifyTokenId = await hashToken(verifyToken);
+    const passwordHash = await hashPassword(input.password);
+    // One batch, so an account never exists without its verification token. The two checks above
+    // aren't atomic with it -- a concurrent registration for the same email/username can slip in
+    // between -- so the unique constraint is what settles a genuine race, as a 409.
+    try {
+      await db.batch([
+        db.insert(users).values({
+          id: userId,
+          username: input.username,
+          email: input.email,
+          passwordHash,
+          createdAt: now,
+          updatedAt: now,
+        }),
+        db.insert(authTokens).values({
+          id: verifyTokenId,
+          userId,
+          purpose: 'verify_email',
+          expiresAt: new Date(now.getTime() + VERIFY_EMAIL_TTL_MS),
+          createdAt: now,
+        }),
+      ]);
+    } catch (error) {
+      if (!isUniqueConstraintViolation(error)) throw error;
       return c.json(
         { error: 'That email or username is already registered' },
         409
       );
     }
-
-    const verifyToken = randomToken();
-    await db.insert(authTokens).values({
-      id: await hashToken(verifyToken),
+    finishAfterResponse(
+      c,
       userId,
-      purpose: 'verify_email',
-      expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-      createdAt: now,
-    });
-    await sendVerificationEmail(c.env, input.email, verifyToken);
+      sendVerificationEmail(c.env, input.email, verifyToken)
+    );
 
     await auditInfo(db, 'User registered', 'auth', {
       userId,
@@ -509,22 +547,30 @@ authRoutes.post(
     if (!user) return c.json({ error: 'Not found' }, 404);
     if (user.emailVerified) return c.json({ data: { alreadyVerified: true } });
 
-    const verifyToken = randomToken();
-    await db.insert(authTokens).values({
-      id: await hashToken(verifyToken),
-      userId: user.id,
-      purpose: 'verify_email',
-      expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-      createdAt: new Date(),
-    });
-    await sendVerificationEmail(c.env, user.email, verifyToken);
-    await auditInfo(db, 'Verification email resent', 'auth', {
-      userId: user.id,
-      email: user.email,
-    });
+    await reissueVerification(c.env, db, user);
     return c.json({ data: { sent: true } });
   }
 );
+
+const reissueVerification = async (
+  env: Bindings,
+  db: Database,
+  user: { id: string; email: string }
+): Promise<void> => {
+  const verifyToken = randomToken();
+  await db.insert(authTokens).values({
+    id: await hashToken(verifyToken),
+    userId: user.id,
+    purpose: 'verify_email',
+    expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
+    createdAt: new Date(),
+  });
+  await sendVerificationEmail(env, user.email, verifyToken);
+  await auditInfo(db, 'Verification email resent', 'auth', {
+    userId: user.id,
+    email: user.email,
+  });
+};
 
 /**
  * Unauthenticated counterpart to '/verify-email/resend' -- registering no longer starts a session
@@ -555,24 +601,46 @@ authRoutes.post(
       .where(eq(users.email, input.email))
       .get();
     if (user && !user.emailVerified) {
-      const verifyToken = randomToken();
-      await db.insert(authTokens).values({
-        id: await hashToken(verifyToken),
-        userId: user.id,
-        purpose: 'verify_email',
-        expiresAt: new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
-        createdAt: new Date(),
-      });
-      await sendVerificationEmail(c.env, user.email, verifyToken);
-      await auditInfo(db, 'Verification email resent', 'auth', {
-        userId: user.id,
-        email: user.email,
-      });
+      finishAfterResponse(c, user.id, reissueVerification(c.env, db, user));
     }
     // Same response either way -- must never reveal whether an email is registered or verified.
     return c.json({ data: { sent: true } });
   }
 );
+
+const issuePasswordReset = async (
+  env: Bindings,
+  db: Database,
+  user: { id: string; email: string; passwordResetRequired: boolean }
+): Promise<void> => {
+  // A new request supersedes any earlier unconsumed reset link for this user -- otherwise an
+  // older, still-valid token stays usable alongside the new one.
+  const resetToken = randomToken();
+  const resetTokenId = await hashToken(resetToken);
+  const unconsumedReset = and(
+    eq(authTokens.userId, user.id),
+    eq(authTokens.purpose, 'password_reset'),
+    isNull(authTokens.consumedAt)
+  );
+  await db.batch([
+    db.insert(authTokens).values({
+      id: resetTokenId,
+      userId: user.id,
+      purpose: 'password_reset',
+      forcedByAdmin: user.passwordResetRequired,
+      expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
+      createdAt: new Date(),
+    }),
+    db
+      .delete(authTokens)
+      .where(and(unconsumedReset, ne(authTokens.id, resetTokenId))),
+  ]);
+  await sendPasswordResetEmail(env, user.email, resetToken);
+  await auditInfo(db, 'Password reset requested', 'auth', {
+    userId: user.id,
+    email: user.email,
+  });
+};
 
 const forgotPasswordRateLimit = ipRateLimit({
   routeName: 'forgot-password',
@@ -598,33 +666,7 @@ authRoutes.post(
       .where(eq(users.email, input.email))
       .get();
     if (user) {
-      // A new request supersedes any earlier unconsumed reset link for this user -- otherwise an
-      // older, still-valid token stays usable alongside the new one.
-      const resetToken = randomToken();
-      const resetTokenId = await hashToken(resetToken);
-      const unconsumedReset = and(
-        eq(authTokens.userId, user.id),
-        eq(authTokens.purpose, 'password_reset'),
-        isNull(authTokens.consumedAt)
-      );
-      await db.batch([
-        db.insert(authTokens).values({
-          id: resetTokenId,
-          userId: user.id,
-          purpose: 'password_reset',
-          forcedByAdmin: user.passwordResetRequired,
-          expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
-          createdAt: new Date(),
-        }),
-        db
-          .delete(authTokens)
-          .where(and(unconsumedReset, ne(authTokens.id, resetTokenId))),
-      ]);
-      await sendPasswordResetEmail(c.env, user.email, resetToken);
-      await auditInfo(db, 'Password reset requested', 'auth', {
-        userId: user.id,
-        email: user.email,
-      });
+      finishAfterResponse(c, user.id, issuePasswordReset(c.env, db, user));
     }
     // Same response either way -- this endpoint must never reveal whether an email is registered.
     return c.json({ data: { sent: true } });

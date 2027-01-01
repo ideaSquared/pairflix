@@ -44,11 +44,18 @@ const captureResetToken = async (
     if (result.status !== 200) {
       throw new Error(`reset trigger failed: ${result.status}`);
     }
-    const token = resendBodies
-      .map(body => RESET_LINK_TOKEN_PATTERN.exec(body)?.[1])
-      .find(match => match !== undefined);
-    if (!token) throw new Error('No reset-password token found in sent email');
-    return token;
+    // /forgot-password emails after the response, so wait for it before restoring the real env.
+    return await vi.waitFor(
+      () => {
+        const token = resendBodies
+          .map(body => RESET_LINK_TOKEN_PATTERN.exec(body)?.[1])
+          .find(match => match !== undefined);
+        if (!token)
+          throw new Error('No reset-password token found in sent email');
+        return token;
+      },
+      { timeout: 5_000, interval: 20 }
+    );
   } finally {
     globalThis.fetch = realFetch;
     env.RESEND_API_KEY = originalKey;

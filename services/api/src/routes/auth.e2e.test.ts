@@ -25,6 +25,8 @@ let counter = 0;
  * within one file, so tests that create accounts need non-colliding addresses. */
 const uniqueEmail = () => `auth-e2e-${Date.now()}-${counter++}@example.com`;
 
+const EMAIL_WAIT = { timeout: 5_000, interval: 20 };
+
 const RESET_LINK_TOKEN_PATTERN = /reset-password\?token=([0-9a-f]{64})/;
 
 /** Calls `/forgot-password` and returns the plaintext reset token straight out of the emailed
@@ -59,11 +61,15 @@ const forgotPasswordAndCaptureToken = async (
     if (result.status !== 200) {
       throw new Error(`forgot-password failed: ${result.status}`);
     }
-    const token = resendBodies
-      .map(body => RESET_LINK_TOKEN_PATTERN.exec(body)?.[1])
-      .find(match => match !== undefined);
-    if (!token) throw new Error('No reset-password token found in sent email');
-    return token;
+    // The email goes out after the response, so wait for it before restoring the real env.
+    return await vi.waitFor(() => {
+      const token = resendBodies
+        .map(body => RESET_LINK_TOKEN_PATTERN.exec(body)?.[1])
+        .find(match => match !== undefined);
+      if (!token)
+        throw new Error('No reset-password token found in sent email');
+      return token;
+    }, EMAIL_WAIT);
   } finally {
     globalThis.fetch = realFetch;
     env.RESEND_API_KEY = originalKey;
@@ -94,11 +100,14 @@ const captureVerifyLinkToken = async (
   );
   try {
     await action();
-    const token = resendBodies
-      .map(body => VERIFY_LINK_TOKEN_PATTERN.exec(body)?.[1])
-      .find(match => match !== undefined);
-    if (!token) throw new Error('No verify-email token found in sent email');
-    return token;
+    // The email goes out after the response, so wait for it before restoring the real env.
+    return await vi.waitFor(() => {
+      const token = resendBodies
+        .map(body => VERIFY_LINK_TOKEN_PATTERN.exec(body)?.[1])
+        .find(match => match !== undefined);
+      if (!token) throw new Error('No verify-email token found in sent email');
+      return token;
+    }, EMAIL_WAIT);
   } finally {
     globalThis.fetch = realFetch;
     env.RESEND_API_KEY = originalKey;
@@ -203,6 +212,172 @@ describe('POST /api/auth/register', () => {
       expect(statuses).toEqual([201, 409]);
     }
   }, 30_000);
+});
+
+/** Runs `action` with Resend configured and every send answered by `respond`. Returns only once
+ * `action` has, so `action` must wait for any email it expects. */
+const withResend = async <T>(
+  respond: () => Promise<Response>,
+  action: () => Promise<T>
+): Promise<T> => {
+  const realFetch = globalThis.fetch;
+  const originalKey = env.RESEND_API_KEY;
+  const originalFrom = env.EMAIL_FROM;
+  env.RESEND_API_KEY = 'test-resend-key';
+  env.EMAIL_FROM = 'noreply@pairflix.example';
+  globalThis.fetch = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === 'https://api.resend.com/emails'
+        ? respond()
+        : realFetch(input, init)
+  );
+  try {
+    return await action();
+  } finally {
+    globalThis.fetch = realFetch;
+    env.RESEND_API_KEY = originalKey;
+    env.EMAIL_FROM = originalFrom;
+  }
+};
+
+describe('a failing or slow mail provider', () => {
+  const register = (email: string) =>
+    postJson<{ data: { id: string; username: string } }>(
+      '/api/auth/register',
+      {
+        username: `e2email${Date.now()}${counter++}`,
+        email,
+        password: 'Str0ngPass123',
+      },
+      {},
+      { ip: uniqueIp() }
+    );
+  const request = (path: string, email: string) =>
+    postJson(path, { email }, {}, { ip: uniqueIp() });
+
+  const resendFails = async () =>
+    new Response('rejected someone@example.com', { status: 500 });
+
+  /** Runs `action` while Resend rejects every send, checks its status, and returns its result with
+   * what was logged. */
+  const withFailingResend = async <T extends { status: number }>(
+    expectedStatus: number,
+    action: () => Promise<T>
+  ) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      return await withResend(resendFails, async () => {
+        const result = await action();
+        expect(result.status).toBe(expectedStatus);
+        const logged = await vi.waitFor(() => {
+          const lines = errorSpy.mock.calls.map(call => call.join(' '));
+          const failure = lines.find(line =>
+            line.includes('account email failed')
+          );
+          if (!failure) throw new Error('The failed send was not logged');
+          return { failure, all: lines.join('\n') };
+        }, EMAIL_WAIT);
+        return { result, logged };
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  };
+
+  it('still registers the account, and logs the failed send by user id only', async () => {
+    const email = uniqueEmail();
+    const { result, logged } = await withFailingResend(201, () =>
+      register(email)
+    );
+
+    expect(result.body.data).toEqual({
+      id: expect.any(String),
+      username: expect.any(String),
+      email,
+    });
+    expect(JSON.parse(logged.failure).meta).toEqual({
+      userId: result.body.data.id,
+    });
+    expect(logged.all).not.toContain('@example.com');
+  });
+
+  it.each(['/api/auth/forgot-password', '/api/auth/resend-verification'])(
+    '%s answers a known email exactly as it answers an unknown one',
+    async path => {
+      const email = uniqueEmail();
+      await registerUser(email, 'Str0ngPass123');
+
+      const unknown = await request(path, uniqueEmail());
+      const { result: known, logged } = await withFailingResend(200, () =>
+        request(path, email)
+      );
+
+      expect(known.status).toBe(unknown.status);
+      expect(known.body).toEqual(unknown.body);
+      expect(logged.all).not.toContain('@example.com');
+    }
+  );
+
+  it.each(['/api/auth/forgot-password', '/api/auth/resend-verification'])(
+    '%s answers a known email the same when its token cannot be stored',
+    async path => {
+      const email = uniqueEmail();
+      await registerUser(email, 'Str0ngPass123');
+      await failWritesTo('auth_tokens', 'INSERT');
+
+      const { result: known, logged } = await withFailingResend(200, () =>
+        request(path, email)
+      );
+
+      expect(known.body).toEqual({ data: { sent: true } });
+      expect(logged.failure).toContain('forced failure');
+      expect(logged.failure).not.toContain('params:');
+    }
+  );
+
+  it.each([
+    ['register', register],
+    [
+      'forgot-password',
+      (email: string) => request('/api/auth/forgot-password', email),
+    ],
+    [
+      'resend-verification',
+      (email: string) => request('/api/auth/resend-verification', email),
+    ],
+  ] as const)('%s answers before the send finishes', async (name, call) => {
+    const email = uniqueEmail();
+    if (name !== 'register') await registerUser(email, 'Str0ngPass123');
+
+    let sendFinished = false;
+    const slowSend = async () => {
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      sendFinished = true;
+      return new Response('{}', { status: 200 });
+    };
+    await withResend(slowSend, async () => {
+      const result = await call(email);
+      expect(result.status).toBeLessThan(300);
+      expect(sendFinished).toBe(false);
+      await vi.waitFor(() => expect(sendFinished).toBe(true), EMAIL_WAIT);
+    });
+  });
+
+  it('creates no account when its verification token cannot be stored, so a retry succeeds', async () => {
+    const email = uniqueEmail();
+    await failWritesTo(
+      'auth_tokens',
+      'INSERT',
+      `(SELECT email FROM users WHERE user_id = NEW.user_id) = '${email}'`
+    );
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failed = await register(email);
+    errorSpy.mockRestore();
+    expect(failed.status).toBe(500);
+
+    await env.DB.prepare('DROP TRIGGER fail_auth_tokens_insert').run();
+    expect((await register(email)).status).toBe(201);
+  });
 });
 
 describe('POST /api/auth/verify-email', () => {

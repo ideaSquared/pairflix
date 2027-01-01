@@ -4,6 +4,7 @@ export const log = createLogger({
   service: 'pairflix-api',
   fields: [
     'householdId',
+    'userId',
     'tmdbId',
     'label',
     'status',
