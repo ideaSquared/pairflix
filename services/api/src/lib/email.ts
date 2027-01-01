@@ -1,6 +1,9 @@
 import type { Bindings } from '../types';
 import { log } from './log';
 
+/** A hung request would otherwise hold its caller, or a `waitUntil`, open until the platform kills it. */
+const RESEND_TIMEOUT_MS = 10_000;
+
 type SendEmailOptions = { to: string; subject: string; html: string };
 
 /**
@@ -50,6 +53,7 @@ export const sendEmail = async (
       subject: opts.subject,
       html: opts.html,
     }),
+    signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
   });
   if (!response.ok) {
     log.error('email send failed', { status: response.status });

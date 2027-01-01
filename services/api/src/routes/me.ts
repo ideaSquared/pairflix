@@ -238,7 +238,7 @@ meRoutes.patch(
 
     // The check above isn't atomic with this write -- a concurrent request can still claim
     // `username` in between. Drizzle's SQLite update builder has no onConflictDoNothing (that's
-    // insert-only, see '/register' above), so the write itself is guarded by catching the
+    // insert-only), so the write itself is guarded by catching the
     // underlying unique-constraint violation instead, same intent as '/verify-email's re-check
     // immediately before its write: a genuine race must 409, not throw past this handler.
     let updated: { id: string; username: string } | undefined;
