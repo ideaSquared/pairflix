@@ -10,6 +10,13 @@ const UserStatusSchema = z.enum([
   'banned',
 ]);
 
+/** D1 allows a LIKE pattern of 50 bytes, and the search adds a `%` at each end. */
+const SearchSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48, 'Search for at most 48 characters');
+
 export const AdminPaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -17,7 +24,7 @@ export const AdminPaginationQuerySchema = z.object({
 export type AdminPaginationQuery = z.infer<typeof AdminPaginationQuerySchema>;
 
 export const AdminUserListQuerySchema = AdminPaginationQuerySchema.extend({
-  search: z.string().trim().min(1).optional(),
+  search: SearchSchema.optional(),
   role: UserRoleSchema.optional(),
   status: UserStatusSchema.optional(),
   sortBy: z.enum(['createdAt', 'username', 'email', 'lastLogin']).optional(),
@@ -73,11 +80,17 @@ export const AdminAuditLogQuerySchema = z.object({
 });
 export type AdminAuditLogQuery = z.infer<typeof AdminAuditLogQuerySchema>;
 
+const RetentionDaysValueSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(3650, 'Use at most 3650 days');
+
 const RetentionDaysSchema = z.object({
-  info: z.number().int().positive().optional(),
-  warn: z.number().int().positive().optional(),
-  error: z.number().int().positive().optional(),
-  debug: z.number().int().positive().optional(),
+  info: RetentionDaysValueSchema.optional(),
+  warn: RetentionDaysValueSchema.optional(),
+  error: RetentionDaysValueSchema.optional(),
+  debug: RetentionDaysValueSchema.optional(),
 });
 
 export const AdminAuditLogRotationRequestSchema = z.object({
@@ -87,13 +100,27 @@ export type AdminAuditLogRotationRequest = z.infer<
   typeof AdminAuditLogRotationRequestSchema
 >;
 
-/** A nested object matching `lib/adminSettings.ts`'s `SettingsTree` shape -- validated structurally
- * as "an object" here; the leaf-level flattening/type handling happens in the lib layer, which
- * already owns the one place that shape is interpreted. */
-export const AdminSettingsPatchRequestSchema = z.record(
-  z.string(),
-  z.unknown()
-);
+/** Every setting the API or the admin app reads, nested as `GET /settings` returns them. A patch
+ * sends only what changes. Any other key is refused, so a new setting is added here first. */
+export const AdminSettingsPatchRequestSchema = z.strictObject({
+  general: z
+    .strictObject({
+      /** The admin app's page titles. Empty means the built-in name. */
+      siteName: z
+        .string('general.siteName must be text')
+        .trim()
+        .max(100, 'general.siteName must be at most 100 characters')
+        .optional(),
+    })
+    .optional(),
+  recommendation: z
+    .strictObject({
+      llm_rerank: z
+        .boolean('recommendation.llm_rerank must be true or false')
+        .optional(),
+    })
+    .optional(),
+});
 export type AdminSettingsPatchRequest = z.infer<
   typeof AdminSettingsPatchRequestSchema
 >;
@@ -102,7 +129,7 @@ const ContentTypeSchema = z.enum(['movie', 'show', 'episode']);
 const ContentStatusSchema = z.enum(['active', 'pending', 'flagged', 'removed']);
 
 export const AdminContentListQuerySchema = AdminPaginationQuerySchema.extend({
-  search: z.string().trim().min(1).optional(),
+  search: SearchSchema.optional(),
   type: ContentTypeSchema.optional(),
   status: ContentStatusSchema.optional(),
   sortBy: z.enum(['reportedCount', 'createdAt', 'title']).optional(),

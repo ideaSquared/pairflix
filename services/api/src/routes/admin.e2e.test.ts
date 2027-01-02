@@ -823,22 +823,101 @@ describe('admin routes -- settings', () => {
 
   it('applies none of a patch when one of its keys fails to save', async () => {
     const { cookies } = await createLoggedInAdmin(uniqueEmail());
-    await failWritesTo('settings', 'INSERT', "NEW.key = 'atomic.second'");
+    await failWritesTo(
+      'settings',
+      'INSERT',
+      "NEW.key = 'recommendation.llm_rerank'"
+    );
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const patched = await postJson(
       '/api/admin/settings',
-      { atomic: { first: 'saved?', second: 'fails' } },
+      {
+        general: { siteName: 'Half-saved name' },
+        recommendation: { llm_rerank: true },
+      },
       cookies,
       { method: 'PATCH' }
     );
     errorSpy.mockRestore();
     expect(patched.status).toBe(500);
-    const read = await callApp<Record<string, unknown>>('/api/admin/settings', {
-      cookies,
-    });
-    expect(read.body).not.toHaveProperty('atomic');
+    const read = await callApp<{ general?: { siteName?: string } }>(
+      '/api/admin/settings',
+      { cookies }
+    );
+    expect(read.body.general?.siteName).not.toBe('Half-saved name');
   });
+
+  it.each([
+    {
+      patch: { recommendation: { llm_rerank: 'yes' } },
+      detail: 'recommendation.llm_rerank must be true or false',
+    },
+    {
+      patch: { general: { siteName: 'Not saved' }, unknown: true },
+      detail: 'Unrecognized key: "unknown"',
+    },
+  ])('refuses $patch and saves none of it', async ({ patch, detail }) => {
+    const { cookies } = await createLoggedInAdmin(uniqueEmail());
+    const before = await callApp('/api/admin/settings', { cookies });
+
+    const refused = await postJson('/api/admin/settings', patch, cookies, {
+      method: 'PATCH',
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toEqual({
+      error: 'Invalid input',
+      details: [detail],
+    });
+
+    const after = await callApp('/api/admin/settings', { cookies });
+    expect(after.body).toEqual(before.body);
+  });
+
+  it('accepts its own GET response back as a patch (export then import)', async () => {
+    const { cookies } = await createLoggedInAdmin(uniqueEmail());
+    await postJson(
+      '/api/admin/settings',
+      {
+        general: { siteName: 'Exported' },
+        recommendation: { llm_rerank: false },
+      },
+      cookies,
+      { method: 'PATCH' }
+    );
+    const exported = await callApp<Record<string, unknown>>(
+      '/api/admin/settings',
+      { cookies }
+    );
+
+    const imported = await postJson(
+      '/api/admin/settings',
+      exported.body,
+      cookies,
+      { method: 'PATCH' }
+    );
+    expect(imported.status).toBe(200);
+    expect(imported.body).toEqual(exported.body);
+  });
+});
+
+describe('admin routes -- search length', () => {
+  it.each(['/api/admin/users', '/api/admin/content'])(
+    '%s runs a 48-character search and refuses a longer one',
+    async path => {
+      const { cookies } = await createLoggedInAdmin(uniqueEmail());
+
+      const longest = await callApp(`${path}?search=${'s'.repeat(48)}`, {
+        cookies,
+      });
+      expect(longest.status).toBe(200);
+
+      const tooLong = await callApp(`${path}?search=${'s'.repeat(49)}`, {
+        cookies,
+      });
+      expect(tooLong.status).toBe(400);
+    }
+  );
 });
 
 describe('admin routes -- content moderation', () => {

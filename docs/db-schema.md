@@ -470,7 +470,9 @@ distinct from creatorgrid's own `auditLog` table, which specifically records adm
 that's what carries forward here.
 
 `settings` replaces `app_settings` — a small key/value table for feature flags and runtime config that
-needs to change without a redeploy (vs. a Worker var, which needs one).
+needs to change without a redeploy (vs. a Worker var, which needs one). The admin API only accepts the keys in
+`AdminSettingsPatchRequestSchema` (`packages/lib.validation`): `general.siteName` and
+`recommendation.llm_rerank`.
 
 ## Retention
 

@@ -780,6 +780,23 @@ describe('POST /api/households/:id/pick', () => {
     );
   });
 
+  it('rejects more excluded titles than the limit', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+    const householdId = await createHousehold(cookies);
+
+    const result = await postJson<{ details: string[] }>(
+      `/api/households/${householdId}/pick`,
+      {
+        mood: 'funny',
+        minutes: 120,
+        excludeTmdbIds: Array.from({ length: 501 }, (_, i) => i + 1),
+      },
+      cookies
+    );
+    expect(result.status).toBe(400);
+    expect(result.body.details).toEqual(['Use at most 500 excluded titles']);
+  });
+
   it('returns 404 when every candidate is excluded', async () => {
     const { cookies } = await createLoggedInUser(uniqueEmail());
     const householdId = await createHousehold(cookies);

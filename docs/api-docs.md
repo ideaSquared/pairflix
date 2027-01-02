@@ -88,11 +88,13 @@ limit it is always the full window, so a retry may work sooner. A 429 with the e
 - `POST /register`, `POST /resend-verification` and `POST /forgot-password` send their email after the response, so a mail
   failure is logged and never changes the response.
 - A password has 8 to 128 characters, with a lower-case letter, an upper-case letter and a number.
+- Every route that takes a password refuses one over 128 characters with a 400. An email address has at most 254 characters,
+  and the `token` from an emailed link at most 128.
 - A username has 3 to 30 letters, numbers, underscores or hyphens.
 - When an account has two-factor authentication, `POST /login` without `totpCode` returns 401 `TOTP code required`. Ask for the
-  code and send the request again. A backup code works too, once.
-- `POST /login` with a wrong password always returns the same 401, whatever the state of the account. Its message starts
-  `Invalid email or password` and says to wait 15 minutes after 5 failed attempts.
+  code and send the request again. A backup code works too, once. Either has at most 32 characters.
+- `POST /login` with a wrong password of up to 128 characters always returns the same 401, whatever the state of the account.
+  Its message starts `Invalid email or password` and says to wait 15 minutes after 5 failed attempts.
 - With the right password, it returns 403 for an account that is suspended, banned, pending or unverified, or that must reset its
   password.
 - Five failed attempts in a row, counting wrong two-factor codes, lock an account for 15 minutes. While it is
@@ -117,7 +119,11 @@ Every route needs a session.
 | `POST /taste-onboarding`     | `likedGenreIds`, `swipes`, `providers` | `{ data: { ok: true } }`                                                    | A swipe is `{ tmdbId, mediaType, genreIds, verdict }`; `verdict` is `love` or `not_for_me` |
 
 `preferences` can hold `theme` (`light`, `dark`), `viewStyle` (`list`, `grid`), `emailNotifications`, `autoArchiveDays`,
-`favoriteGenres` and `selectedProviders`.
+`favoriteGenres` and `selectedProviders`. `autoArchiveDays` is 0 to 365. `favoriteGenres` holds at most 30 names of 50 characters,
+and `selectedProviders` at most 50 names of 100.
+
+`POST /taste-onboarding` takes at most 30 `likedGenreIds`, 50 `swipes` with 30 `genreIds` each, and 50 `providers` of 100
+characters.
 
 ## Households (`/api/households`)
 
@@ -167,7 +173,10 @@ POST /api/households/household_1a2b/pick
 }
 ```
 
-- `mood` is `funny`, `dark`, `feelgood`, `tense`, `romantic`, `thoughtful` or `action`. `minutes` is 15 to 600.
+- `mood` is `funny`, `dark`, `feelgood`, `tense`, `romantic`, `thoughtful` or `action`. `minutes` is 15 to 600. A commit's
+  `minutes` and a pick event's `minutesBudget` are at most 600 too.
+- `providers` has at most 50 names of 100 characters, and `excludeTmdbIds` at most 500 ids. A launch's `providerSlug` has at most
+  100 characters.
 - `region` is a 2-letter country code. A free household is always given its locked region (`regionLock`), here and in history and
   launch, whatever it sends.
 - A free household has 3 picks a day, reset at midnight UTC. Over it, the answer is 402 `pick_quota_exceeded` with
@@ -215,15 +224,17 @@ A user is `{ id, username, email, role, status, emailVerified, failedLoginAttemp
 | `DELETE /users/:userId/sessions/:sessionId` |                                                               | 204                                                                                 |                                                                                                  |
 | `DELETE /users/:userId/sessions`            |                                                               | `{ terminated }`                                                                    | The number of sessions ended                                                                     |
 
+`search`, here and for content, has at most 48 characters.
+
 ### Audit log
 
-| Endpoint                    | Input                                | Returns                                                    | Notes                                                |
-| --------------------------- | ------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /audit-logs`           | Query: `page`, `limit`               | Paged `{ id, level, message, context, source, createdAt }` | `limit` defaults to 100, at most 500                 |
-| `GET /audit-logs/:level`    | Query: `page`, `limit`               | As above                                                   | `level` is `info`, `warn`, `error` or `debug`        |
-| `GET /audit-logs/sources`   |                                      | `{ sources }`                                              |                                                      |
-| `GET /audit-logs/stats`     |                                      | `{ total, byLevel, oldestAt, newestAt }`                   |                                                      |
-| `POST /audit-logs/rotation` | `retentionDays?`, a number per level | `{ deleted }`, a number per level                          | Deletes old entries now. A nightly job does the same |
+| Endpoint                    | Input                                 | Returns                                                    | Notes                                                |
+| --------------------------- | ------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /audit-logs`           | Query: `page`, `limit`                | Paged `{ id, level, message, context, source, createdAt }` | `limit` defaults to 100, at most 500                 |
+| `GET /audit-logs/:level`    | Query: `page`, `limit`                | As above                                                   | `level` is `info`, `warn`, `error` or `debug`        |
+| `GET /audit-logs/sources`   |                                       | `{ sources }`                                              |                                                      |
+| `GET /audit-logs/stats`     |                                       | `{ total, byLevel, oldestAt, newestAt }`                   |                                                      |
+| `POST /audit-logs/rotation` | `retentionDays?`, 1 to 3650 per level | `{ deleted }`, a number per level                          | Deletes old entries now. A nightly job does the same |
 
 ### Settings
 
@@ -231,6 +242,10 @@ A user is `{ id, username, email, role, status, emailVerified, failedLoginAttemp
 | ----------------- | ---------------------- | ------------ | -------------------------------------------- |
 | `GET /settings`   |                        | All settings | A nested object                              |
 | `PATCH /settings` | The settings to change | All settings | Send the same nested shape with only changes |
+
+The settings are `general.siteName` (text, at most 100 characters, used in the admin app's page titles) and
+`recommendation.llm_rerank` (true or false). `PATCH` refuses any other key, or a value of the wrong type, with a 400 and saves
+nothing.
 
 ### Content and reports
 

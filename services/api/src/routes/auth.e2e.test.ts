@@ -608,6 +608,19 @@ describe('POST /api/auth/login', () => {
     expect(wrongPasswordForRealUser.body).toEqual(unknownEmail.body);
   });
 
+  it('logs in with the longest password that can be registered, and refuses a longer one', async () => {
+    const email = uniqueEmail();
+    const password = `Aa1${'x'.repeat(125)}`;
+    await registerAndVerify(email, password);
+
+    const ok = await loginUser(email, password);
+    expect(ok.status).toBe(200);
+
+    const tooLong = await loginUser(email, `${password}x`);
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body).toEqual({ error: 'Invalid input' });
+  });
+
   it('locks the account after 5 failed attempts and answers every password the same way while locked', async () => {
     const email = uniqueEmail();
     await registerAndVerify(email, 'Str0ngPass123');
