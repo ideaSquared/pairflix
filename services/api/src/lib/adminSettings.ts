@@ -1,4 +1,5 @@
 import { settings, type Database } from '@pairflix/db';
+import type { AdminSettingsPatchRequest } from '@pairflix/lib.validation';
 
 /** A nested object, e.g. { general: { siteName: 'Pairflix' }, recommendation: { llm_rerank: true } } --
  * compiled by splitting each row's dot-path `key` and building the nested structure. */
@@ -43,7 +44,7 @@ const flattenLeaves = (
 
 export const updateSettings = async (
   db: Database,
-  patch: SettingsTree
+  patch: AdminSettingsPatchRequest
 ): Promise<SettingsTree> => {
   const now = new Date();
   // One batch, so a patch that fails part-way leaves every setting as it was.

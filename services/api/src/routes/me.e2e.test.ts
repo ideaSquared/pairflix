@@ -635,6 +635,27 @@ describe('POST /api/me/taste-onboarding', () => {
     expect(result.status).toBe(400);
   });
 
+  it('rejects more swipes than the limit', async () => {
+    const { cookies } = await createLoggedInUser(uniqueEmail());
+
+    const result = await postJson<{ details: string[] }>(
+      '/api/me/taste-onboarding',
+      {
+        likedGenreIds: [],
+        swipes: Array.from({ length: 51 }, (_, i) => ({
+          tmdbId: i + 1,
+          mediaType: 'movie',
+          genreIds: [18],
+          verdict: 'love',
+        })),
+        providers: [],
+      },
+      cookies
+    );
+    expect(result.status).toBe(400);
+    expect(result.body.details).toEqual(['Use at most 50 swipes']);
+  });
+
   it('writes a dense taste_profiles row with the expected weights and updates selectedProviders', async () => {
     const { userId, cookies } = await createLoggedInUser(uniqueEmail());
 

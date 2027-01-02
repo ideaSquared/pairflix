@@ -141,8 +141,8 @@ Implemented in `services/api/src/routes/admin.ts`, mounted at `/api/admin` behin
 (CRUD, a single consolidated status-change endpoint that revokes sessions and emails the user on
 suspend/ban, forced password reset, locked-accounts using the same threshold `/auth/login` enforces,
 session termination that's genuinely immediate since a Hono session row is the live credential),
-audit logs, settings (`services/api/src/lib/adminSettings.ts` -- generic key/value CRUD over
-`settings`, matching
+audit logs, settings (`services/api/src/lib/adminSettings.ts` -- key/value storage over `settings`; the
+keys a patch may set are listed in `AdminSettingsPatchRequestSchema` -- matching
 `lib/featureFlags.ts`'s existing no-cache read pattern), and content moderation over
 `content`/`content_reports`. Express's larger
 stats/activity surface mostly isn't ported -- it read the `activity_log`/`matches`/
